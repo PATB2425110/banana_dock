@@ -498,6 +498,8 @@ object VehicleController {
 
     /** 真正干活的刷新（可在任意线程跑） */
     private fun refreshInner(c: Context) {
+        // The sensor manager is a read-only interface and must not depend on opening a popup.
+        if (!Prefs.simulate(c) && VehicleBridge.isReady) SensorBridge.init(c)
         // ★ v1.4.72：读一次点火状态（0x200100，事件量）。
         //   熄火时车机侧不响应写入 —— 与其白发 10 次写不如跳过。
         SensorBridge.readIgnitionState()?.let { ignitionState = it }
@@ -514,10 +516,7 @@ object VehicleController {
         //   之前直接覆盖 driverTempC → Dock 上显示的设定温度被实际舱温顶掉了
         //   （用户反馈「你把车内温度跟空调温度绑定了」）。
         //   设定温度（driverTempC）只来自 0x10060100 的 watcher 回调 / Customize 读。
-        if (indoorT != null && indoorT > -40f && indoorT < 90f) {
-            val cur = cabinTempC
-            if (cur == null || Math.abs(cur - indoorT) >= 0.05f) cabinTempC = indoorT
-        }
+        cabinTempC = indoorT?.takeIf { it > -40f && it < 90f }
         if (ambientT != null && ambientT > -40f && ambientT < 90f) {
             ambientTempC = ambientT
         }
@@ -591,7 +590,7 @@ object VehicleController {
         }
 
         update(s)
-        applyAmbientSeatOnce(c)
+        applyAutomaticComfort(c)
 
         // 真实模式诊断：把每个通道的原始值打到日志（每 2.5s 一次，不刷屏），
         // 车机没 adb 时据此核对编码即可校准，是修「数值不对」的关键依据。
@@ -1554,25 +1553,84 @@ object VehicleController {
         "connected=" + state.connected + " auto=" + state.fanAuto + " recirc=" + state.recircInside
 
     /**
-     * 只在第一次读到有效车外温度时做一次：
-     * 高于 25℃ 开主驾通风 1 档；低于 15℃ 开主驾和副驾加热 1 档。
-     * 开关关掉的那一项跳过。15～25℃ 什么都不开，同样记为已处理。
+     * 自动舒适触发状态由有效点火周期管理，成功前不消耗机会。
+     * 大于25℃主驾通风3档，小于15℃主副驾加热3档；非零档位不干预。
      */
-    private fun applyAmbientSeatOnce(ctx: Context) {
-        if (Prefs.ambientSeatDone(ctx)) return
-        val t = ambientTempC ?: return
-        Prefs.setAmbientSeatDone(ctx, true)
-        when {
-            t > 25f && Prefs.autoSeatVentHot(ctx) && state.seatVent <= 0 -> {
-                Logx.d("首次启动：车外 ${t}℃ > 25 → 主驾座椅通风 1 档")
-                setSeatVentLevel(ctx, 1)
+    private val automaticComfort = AutomaticComfort()
+    private var comfortReason = ""
+
+    /** Uses fresh sensor/readback values, never optimistic UI state, to authorize automatic writes. */
+    @Synchronized
+    private fun applyAutomaticComfort(ctx: Context) {
+        if (Prefs.simulate(ctx)) return
+        val ignition = SensorBridge.readIgnitionState()?.takeIf { it in 0..3 }
+        val gear = SensorBridge.readEvent(SensorBridge.GEAR)?.takeIf {
+            it in listOf(0x200210, 0x200220, 0x200230, 0x200240) || it in 0x200201..0x20020a
+        }
+        automaticComfort.observe(ignition, gear, Prefs.autoDriveOutside(ctx))
+        val canWrite = Prefs.vehicleApiEnabled(ctx) && Prefs.vehicleWriteEnabled(ctx) && VehicleBridge.isReady
+        val reason = when {
+            !canWrite -> "车控未就绪或写入已关闭"
+            ignition == null -> "等待有效点火状态（不猜测未知枚举）"
+            !automaticComfort.ignitionOn() -> "等待点火 ON/START"
+            else -> "就绪，车外温度=${ambientTempC ?: "未读取"}，挡位=${gear?.toString(16) ?: "未读取"}"
+        }
+        if (reason != comfortReason) { comfortReason = reason; Logx.d("自动舒适：$reason") }
+        if (!canWrite || ignition == null || !automaticComfort.ignitionOn()) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        fun seat(key: String, channel: String, label: String, enabled: () -> Boolean) {
+            if (!enabled() || !automaticComfort.due(key, now)) return
+            val f = VehicleChannels.funcOf(ctx, channel)
+            if (f <= 0) return
+            val zone = VehicleChannels.zoneOf(ctx, channel)
+            val raw = VehicleBridge.readInt(f, zone) ?: return
+            // Reject invalid/sentinel readings rather than treating "unknown" as "off".
+            val level = raw and 0xFF
+            if (level !in 0..3) return
+            if (level > 0) {
+                automaticComfort.complete(key)
+                Logx.d("自动舒适：$label 已开启 $level 档，本周期不干预")
+                return
             }
-            t < 15f && Prefs.autoSeatHeatCold(ctx) -> {
-                Logx.d("首次启动：车外 ${t}℃ < 15 → 主驾/副驾座椅加热 1 档")
-                if (state.seatHeat <= 0) setSeatHeatLevel(ctx, 1)
-                if (state.seatHeatPassenger <= 0) setSeatHeatLevelPassenger(ctx, 1)
+            val freshIgnition = SensorBridge.readIgnitionState()
+            if (!enabled() || !Prefs.vehicleWriteEnabled(ctx) || !Prefs.vehicleApiEnabled(ctx) ||
+                (freshIgnition != SensorBridge.Ignition.ON && freshIgnition != SensorBridge.Ignition.START)) return
+            writeChannel(ctx, channel, 3)
+            val back = VehicleBridge.readInt(f, zone)?.let { it and 0xFF }
+            val ok = back == 3
+            val count = automaticComfort.attempted(key, now, ok)
+            Logx.d("自动舒适：$label 目标3档，回读=$back，第$count/${AutomaticComfort.MAX_ATTEMPTS}次，" +
+                if (ok) "确认成功，本周期完成" else if (count >= AutomaticComfort.MAX_ATTEMPTS) "重试耗尽，本周期停止" else "未确认，至少10秒后重试")
+        }
+        val t = SensorBridge.readFloat(SensorBridge.TEMP_AMBIENT)?.takeIf { it.isFinite() && it > -40f && it < 90f }
+        if (t != null) {
+            if (t > 25f) seat("vent", "seat_vent", "主驾通风") { Prefs.autoSeatVentHot(ctx) }
+            if (t < 15f) {
+                seat("heat_driver", "seat_heat", "主驾加热") { Prefs.autoSeatHeatCold(ctx) }
+                seat("heat_passenger", "seat_heat_passenger", "副驾加热") { Prefs.autoSeatHeatCold(ctx) }
             }
-            else -> Logx.d("首次启动：车外 ${t}℃，座椅保持原状")
+        }
+        if (automaticComfort.inDrive(gear) && automaticComfort.due("drive", now)) {
+            val current = readRecircState(ctx) ?: return
+            if (!current) {
+                automaticComfort.complete("drive")
+                Logx.d("D档自动外循环：已是外循环，本次D档完成")
+                return
+            }
+            // Only send the documented explicit OUTSIDE value 0; never a toggle/inner fallback.
+            val f = VehicleChannels.funcOf(ctx, "recirc")
+            if (f <= 0 || !Prefs.autoDriveOutside(ctx) || !Prefs.vehicleWriteEnabled(ctx) ||
+                !Prefs.vehicleApiEnabled(ctx) || SensorBridge.readEvent(SensorBridge.GEAR) != AutomaticComfort.DRIVE ||
+                SensorBridge.readIgnitionState() !in listOf(SensorBridge.Ignition.ON, SensorBridge.Ignition.START)) return
+            if (VehicleBridge.hasNoAreaOverload()) VehicleBridge.writeIntNoArea(f, 0)
+            else VehicleBridge.writeInt(f, Int.MIN_VALUE, 0)
+            Thread.sleep(400)
+            val back = readRecircState(ctx)
+            val ok = back == false
+            val count = automaticComfort.attempted("drive", now, ok)
+            if (ok) update(state.copy(recircInside = false))
+            Logx.d("D档自动外循环：回读=${recircText(back)}，第$count/${AutomaticComfort.MAX_ATTEMPTS}次，" +
+                if (ok) "确认成功，本次D档不再干预" else if (count >= AutomaticComfort.MAX_ATTEMPTS) "重试耗尽" else "未确认，至少10秒后重试")
         }
     }
 
@@ -1850,7 +1908,7 @@ object VehicleController {
                 val zoneA = VehicleChannels.zoneOf(ctxBg, "fan_auto")
                 if (fAuto > 0) {
                     val value = fanAutoValue(autoLevel)
-                    VehicleBridge.writeInt(fAuto, zoneA, value)
+                    writeFanAndConfirm(ctxBg, "fan_auto", value)
                     val back = VehicleBridge.readInt(fAuto, zoneA)
                     val backLvl = back?.let { fanAutoLevelOf(it) } ?: 0
                     Logx.d(
@@ -1879,7 +1937,7 @@ object VehicleController {
                 if (f <= 0) return@execute
                 val composite = (f and 0xFFFFFF00.toInt()) or manual
                 val zone = VehicleChannels.zoneOf(ctxBg, key)
-                val ok = VehicleBridge.writeInt(f, zone, composite)
+                val ok = writeFanAndConfirm(ctxBg, "fan_manual", manual)
                 Logx.d(
                     "写 风量 手动：→ 手动 $manual 档 " +
                     "value=0x${composite.toString(16)} zone=0x${zone.toString(16)} → " +
@@ -1915,13 +1973,51 @@ object VehicleController {
         // ★ v1.4.78：写入放后台（binder IPC 几十毫秒，跑主线程会「顿一下」）
         val ctxBg = ctx
         hal.execute {
-            val ok = writeChannel(ctxBg, "fan_manual", next)
+            val ok = writeFanAndConfirm(ctxBg, "fan_manual", next)
             Logx.d("写 风量 手动 idx=$next → ${if (ok) "OK" else "FAIL（本地状态已更新）"}")
         }
-        // ★ v1.4.97 #2：合并刷新。原来固定 400ms 后读一次 —— 车机还没跟上时读到旧值，
-        //   把刚做的乐观更新顶回去，要再等 2.5s 的轮询才对上，看起来就是「读取延迟很高」。
-        //   现在停手 900ms 后才读一次，且连点只跑最后一次。
-        scheduleRefresh(ctx)
+        // 风量专用快速确认：写入后只读风量通道，不再等待900ms后做全量HVAC刷新。
+        // 普通后台轮询仍保留，用于发现车机外部发生的风量变化。
+    }
+
+    /**
+     * 4.6.7 风量确认模式：
+     * setFunctionValue → 短间隔 getFunctionValue，直到目标值匹配或超时。
+     * 不调用通用 writeChannel/verifyWrite，避免400ms固定等待和随后900ms全量刷新。
+     */
+    private fun writeFanAndConfirm(ctx: Context, key: String, value: Int): Boolean {
+        val f = VehicleChannels.funcOf(ctx, key)
+        if (f <= 0 || !Prefs.vehicleApiEnabled(ctx) || !Prefs.vehicleWriteEnabled(ctx) ||
+            Prefs.simulate(ctx)) return false
+        var waited = 0
+        while (!VehicleBridge.isReady && waited < WAIT_READY_MS) {
+            android.os.SystemClock.sleep(50)
+            waited += 50
+        }
+        if (!VehicleBridge.isReady) return false
+
+        val zone = VehicleChannels.zoneOf(ctx, key)
+        val composite = (f and 0xFFFFFF00.toInt()) or (value and 0xFF)
+        val accepted = VehicleBridge.writeInt(f, zone, composite)
+        val deadline = android.os.SystemClock.elapsedRealtime() + 500L
+        var last: Int? = null
+        while (android.os.SystemClock.elapsedRealtime() <= deadline) {
+            last = VehicleBridge.readInt(f, zone)
+            if (last != null && !isSentinel(last) && (last and 0xFF) == (value and 0xFF)) {
+                Logx.d(
+                    "HVAC_VERIFY 风量专用：func=0x${f.toString(16)} zone=0x${zone.toString(16)} " +
+                        "写值=0x${composite.toString(16)} 回读=0x${last.toString(16)} " +
+                        "accepted=$accepted afterMs=${500L - (deadline - android.os.SystemClock.elapsedRealtime())}"
+                )
+                return true
+            }
+            android.os.SystemClock.sleep(50)
+        }
+        Logx.d(
+            "HVAC_VERIFY 风量专用：func=0x${f.toString(16)} zone=0x${zone.toString(16)} " +
+                "写值=0x${composite.toString(16)} 回读=0x${last?.toString(16) ?: "null"} accepted=$accepted FAIL"
+        )
+        return false
     }
 
     /** 内外循环切换 */
@@ -2300,7 +2396,7 @@ object VehicleController {
             }
             val zone = VehicleChannels.zoneOf(ctxBg, "fan_auto")
             val value = fanAutoValue(l)
-            val r = VehicleBridge.writeInt(f, zone, value)
+            val r = writeFanAndConfirm(ctxBg, "fan_auto", value)
             val back = VehicleBridge.readInt(f, zone)
             val backLvl = back?.let { fanAutoLevelOf(it) } ?: 0
             Logx.d(

@@ -378,11 +378,11 @@ class DockEntriesActivity : AppCompatActivity() {
         Builtin.VOLUME -> R.drawable.ic_volume
         Builtin.SETTINGS -> R.drawable.ic_car
         Builtin.APP_DRAWER -> R.drawable.ic_apps
-        Builtin.AIR -> R.drawable.ic_airflow
+        Builtin.AIR -> R.drawable.ic_blowing_all
         Builtin.VENT -> R.drawable.ic_seat_vent
         Builtin.SEAT -> R.drawable.ic_seat_open
         Builtin.SEAT_HEAT -> R.drawable.ic_seat_hot_03
-        Builtin.RECIRC -> R.drawable.ic_recirc
+        Builtin.RECIRC -> R.drawable.ic_ac_cycle_inner
         Builtin.DEFROST_FRONT -> R.drawable.ic_defrost
         Builtin.DEFROST_REAR -> R.drawable.ic_rear_defrost
         Builtin.STEERING_HEAT -> R.drawable.ic_sw_heat_03

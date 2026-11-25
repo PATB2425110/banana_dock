@@ -73,6 +73,7 @@ class DockOverlayService : Service() {
         const val ACTION_STOP = "com.car.dockbar.action.STOP"
         /** 图标管理页改完条目后发这个广播 */
         const val ACTION_ENTRIES_CHANGED = "com.car.dockbar.action.ENTRIES_CHANGED"
+        const val ACTION_MUSIC_SEPARATORS_CHANGED = "com.car.dockbar.action.MUSIC_SEPARATORS_CHANGED"
         /** 「打开时隐藏 Dock 的应用名单」改动后发这个广播，服务立刻按当前前台应用重算 */
         const val ACTION_APPS_CHANGED = "com.car.dockbar.action.APPS_CHANGED"
 
@@ -108,7 +109,7 @@ class DockOverlayService : Service() {
             private set
     }
 
-    private lateinit var wm: WindowManager
+    private val wm by lazy { getSystemService(Context.WINDOW_SERVICE) as WindowManager }
     private var root: DockLayout? = null
     /** 纯色模式下，系统桌面前台时底色已切成透明。 */
     private var solidHomeClear: Boolean? = null
@@ -128,6 +129,7 @@ class DockOverlayService : Service() {
     private val recircViews = mutableListOf<DockIconView>()
     private val ventViews = mutableListOf<DockIconView>()
     private val seatHeatViews = mutableListOf<DockIconView>()
+    private val seatViews = mutableListOf<DockIconView>()
     private val airViews = mutableListOf<DockIconView>()
     /** ★ v1.5.11 #13：前挡加热开关（默认不在 Dock，用户手动添加才有） */
     private val defrostFrontViews = mutableListOf<DockIconView>()
@@ -165,6 +167,7 @@ class DockOverlayService : Service() {
     // --- 车机设置旁的 2×3 快捷应用面板 ---
     private var appDrawerPop: AppDrawerPopup? = null
     private var airQualityPop: TemperaturePopup? = null
+    private var cabinTemperatureLabel: CabinTemperatureLabel? = null
     private var seatPopup: SeatPopup? = null
     private var volumePop: VolumePopup? = null
 
@@ -414,6 +417,8 @@ class DockOverlayService : Service() {
         appDrawerPop = null
         airQualityPop?.destroy()
         airQualityPop = null
+        cabinTemperatureLabel?.hide()
+        cabinTemperatureLabel = null
         seatPopup?.destroy()
         seatPopup = null
         volumePop?.destroy()
@@ -434,6 +439,7 @@ class DockOverlayService : Service() {
         recircViews.clear()
         ventViews.clear()
         seatHeatViews.clear()
+        seatViews.clear()
         airViews.clear()
         defrostFrontViews.clear()
         defrostRearViews.clear()
@@ -462,6 +468,7 @@ class DockOverlayService : Service() {
         root = null
         clearBindings()
         if (!canDrawOverlay()) {
+            cabinTemperatureLabel?.hide()
             Logx.e("重载失败：没有悬浮窗权限")
             return
         }
@@ -476,7 +483,6 @@ class DockOverlayService : Service() {
 
     private fun buildDock() {
         if (!canDrawOverlay()) return
-        wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         // 重建前先清掉上一次的常驻状态小字，避免 reload 时叠多个窗口
         statusLabel?.destroy()
         statusLabel = null
@@ -520,10 +526,7 @@ class DockOverlayService : Service() {
         val entries: List<DockEntry> = DockEntries.load(ctx)
         for (e in entries) {
             val built = factory.create(e)
-            layout.addItem(
-                built.view, built.span, built.separator,
-                built.fixedWidthPx, built.flexMinPx, built.flexMaxPx
-            )
+            layout.addItem(built)
             when (built.bind) {
                 // ★ 组合控件（− 值 +）的数值 View 在 built.valueView 里；
                 //   独立值条目兜底直接取 built.view
@@ -535,6 +538,7 @@ class DockOverlayService : Service() {
                 BindKind.RECIRC -> recircViews += built.view as DockIconView
                 BindKind.VENT -> ventViews += built.view as DockIconView
                 BindKind.SEAT_HEAT -> seatHeatViews += built.view as DockIconView
+                BindKind.SEAT -> seatViews += built.view as DockIconView
                 BindKind.AIR -> airViews += built.view as DockIconView
                 BindKind.DEFROST_FRONT -> defrostFrontViews += built.view as DockIconView
                 BindKind.DEFROST_REAR -> defrostRearViews += built.view as DockIconView
@@ -1136,6 +1140,7 @@ class DockOverlayService : Service() {
         }
         val pop = airQualityPop ?: TemperaturePopup(this, zone).also {
             it.onDismissed = { stateMachine?.onUserIdle() }
+            it.onCabinTemperatureDisplayChanged = ::renderCabinTemperatureLabel
             airQualityPop = it
         }
         // ★ toggle：开着就关（快速连点不会「出不来」）
@@ -1369,6 +1374,7 @@ class DockOverlayService : Service() {
         DockIconView.fgColorDim = if (darkText) 0xB3FFFFFF.toInt() else 0xB3000000.toInt()
         DockIconView.offColor = if (darkText) 0x99FFFFFF.toInt() else 0x99000000.toInt()
         DockIconView.dimColor = if (darkText) 0x45FFFFFF else 0x45000000
+        cabinTemperatureLabel?.setTextColor(DockIconView.fgColor)
     }
 
     /** 统一换色入口：只在实际背景跨越阈值时才动视图，避免临界背景来回闪 */
@@ -1380,7 +1386,6 @@ class DockOverlayService : Service() {
         // 真实车控数据可能带来异常值，渲染层必须兜底，绝不能让前台服务闪退
         runCatching { bindVehicle(VehicleController.state) }
         runCatching { bindMedia(MediaBridge.info) }
-        volumeViews.forEach { it.setLevel(it.shownLevel) }
         Logx.d("反色：${if (darkText) "白字（暗背景）" else "黑字（亮背景）"}")
     }
 
@@ -1472,7 +1477,19 @@ class DockOverlayService : Service() {
     // 数据绑定
     // =====================================================================
 
+    private fun renderCabinTemperatureLabel() {
+        if (!alive || !Prefs.showCabinTemperature(this) || !canDrawOverlay()) {
+            cabinTemperatureLabel?.hide()
+            return
+        }
+        val label = cabinTemperatureLabel ?: CabinTemperatureLabel(this, wm).also {
+            cabinTemperatureLabel = it
+        }
+        label.show(CabinTemperatureLabel.readout(this))
+    }
+
     private fun bindVehicle(st: VehicleController.State) {
+        renderCabinTemperatureLabel()
         // 空调关闭时仍显示最后一次有效设定温度，只将整组温度字样灰显。
         // State 尚未从车机读取（或安全模式跳过车控初始化）时直接从本地历史值恢复。
         val driverTemp = st.driverTempC ?: Prefs.lastDriverTempC(this)
@@ -1489,33 +1506,19 @@ class DockOverlayService : Service() {
         }
         // ★ v3.1：主驾座椅通风 —— 改用系统 Dock 的 ic_seat_feng_left_01/02/03_normal + _off_normal
         // ★ v3.3：白天模式（亮背景）换深色版，否则白座椅掉在白底上看不见
+        val darkIcons = !darkText
         ventViews.forEach {
-            val dark = !darkText
-            it.setIcon(
-                when (st.seatVent) {
-                    1 -> if (dark) R.drawable.ic_seat_feng_01_dark else R.drawable.ic_seat_feng_01
-                    2 -> if (dark) R.drawable.ic_seat_feng_02_dark else R.drawable.ic_seat_feng_02
-                    3 -> if (dark) R.drawable.ic_seat_feng_03_dark else R.drawable.ic_seat_feng_03
-                    else -> if (dark) R.drawable.ic_seat_feng_off_dark else R.drawable.ic_seat_feng_off
-                }
-            )
+            it.setIcon(DockControlIcons.seatVent(st.seatVent, darkIcons))
             it.setActive(st.seatVent > 0)
         }
         // ★ v3.1：主驾座椅加热 —— 改成**按档位换图**（热浪数量 1/2/3 跟着档位走），
         //   之前是固定一张 3 档图，所以热浪永远只显示 3 条。
         // ★ v3.3：白天模式换深色版
         seatHeatViews.forEach {
-            val dark = !darkText
-            it.setIcon(
-                when (st.seatHeat) {
-                    1 -> if (dark) R.drawable.ic_seat_hot_01_dark else R.drawable.ic_seat_hot_01
-                    2 -> if (dark) R.drawable.ic_seat_hot_02_dark else R.drawable.ic_seat_hot_02
-                    3 -> if (dark) R.drawable.ic_seat_hot_03_dark else R.drawable.ic_seat_hot_03
-                    else -> if (dark) R.drawable.ic_seat_hot_off_dark else R.drawable.ic_seat_hot_off
-                }
-            )
+            it.setIcon(DockControlIcons.seatHeat(st.seatHeat, darkIcons))
             it.setActive(st.seatHeat > 0)
         }
+        seatViews.forEach { it.setIcon(DockControlIcons.seat(st.seatHeat, st.seatVent, darkIcons)) }
         // 风向：7 种组合（吹脸/吹脚/吹前挡 及其组合）各自点亮对应箭头
         // ★ v1.5.13：改用系统 Dock 的 ic_blowing_* 静态矢量（按位掩码选图），不再自绘
         airViews.forEach { it.setIcon(airResOf(st.airDirection)) }
@@ -1582,6 +1585,8 @@ class DockOverlayService : Service() {
             override fun onReceive(c: Context?, i: Intent?) {
                 when (i?.action) {
                     ACTION_RELOAD, ACTION_ENTRIES_CHANGED -> reload()
+                    ACTION_MUSIC_SEPARATORS_CHANGED ->
+                        root?.showSeparators = Prefs.showSeparators(this@DockOverlayService)
                     ACTION_APPS_CHANGED -> main.post { applyKeepShownForForeground() }
                     Intent.ACTION_SCREEN_ON -> main.post {
                         runCatching { VehicleController.refresh(this@DockOverlayService) }
@@ -1593,6 +1598,7 @@ class DockOverlayService : Service() {
         val f = IntentFilter().apply {
             addAction(ACTION_RELOAD)
             addAction(ACTION_ENTRIES_CHANGED)
+            addAction(ACTION_MUSIC_SEPARATORS_CHANGED)
             addAction(ACTION_APPS_CHANGED)
             addAction(Intent.ACTION_SCREEN_ON)
         }

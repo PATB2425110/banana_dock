@@ -395,9 +395,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun wireActions() {
-        findViewById<SeekBar>(R.id.sbCorner).setOnSeekBarChangeListener(seek { refreshAppearanceLabels() })
-        findViewById<SeekBar>(R.id.sbIconScale).setOnSeekBarChangeListener(seek { refreshAppearanceLabels() })
-        findViewById<SeekBar>(R.id.sbTextScale).setOnSeekBarChangeListener(seek { refreshAppearanceLabels() })
+        bindAppearanceSlider(R.id.sbCorner) { Prefs.setCornerRadiusPx(this, it) }
+        bindAppearanceSlider(R.id.sbIconScale) { Prefs.setIconScale(this, 0.5f + it / 100f) }
+        bindAppearanceSlider(R.id.sbTextScale) { Prefs.setTextScale(this, 0.5f + it / 100f) }
 
         findViewById<SwitchCompat>(R.id.swEnabled).setOnCheckedChangeListener { _, checked ->
             Prefs.setOverlayEnabled(this, checked)
@@ -411,9 +411,9 @@ class MainActivity : AppCompatActivity() {
             main.postDelayed({ updateStatus() }, 800)
         }
 
-        findViewById<SwitchCompat>(R.id.swSeparators).setOnCheckedChangeListener { _, _ ->
-            saveAppearance()
-            reloadService()
+        findViewById<SwitchCompat>(R.id.swSeparators).setOnCheckedChangeListener { _, checked ->
+            Prefs.setShowSeparators(this, checked)
+            sendBroadcast(Intent(DockOverlayService.ACTION_MUSIC_SEPARATORS_CHANGED).setPackage(packageName))
         }
 
         findViewById<Button>(R.id.btnApplyEntries).setOnClickListener {
@@ -467,10 +467,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun seek(after: () -> Unit) = object : SeekBar.OnSeekBarChangeListener {
-        override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) = after()
-        override fun onStartTrackingTouch(sb: SeekBar?) {}
-        override fun onStopTrackingTouch(sb: SeekBar?) {}
+    private fun bindAppearanceSlider(viewId: Int, save: (Int) -> Unit) {
+        fun applyProgress(progress: Int) {
+            save(progress)
+            reloadService()
+        }
+
+        findViewById<SeekBar>(viewId).setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            private var touchStartProgress: Int? = null
+
+            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                refreshAppearanceLabels()
+                if (fromUser && touchStartProgress == null) applyProgress(progress)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar) {
+                touchStartProgress = seekBar.progress
+            }
+
+            override fun onStopTrackingTouch(seekBar: SeekBar) {
+                val startProgress = touchStartProgress
+                touchStartProgress = null
+                if (startProgress != null && startProgress != seekBar.progress) {
+                    applyProgress(seekBar.progress)
+                }
+            }
+        })
     }
 
     // =====================================================================
@@ -2468,14 +2490,6 @@ class MainActivity : AppCompatActivity() {
         )
         Prefs.setSimulate(this, findViewById<SwitchCompat>(R.id.swSimulate).isChecked)
         Logx.d("窗口配置已保存：${if (w > 0) w else "MATCH_PARENT"}×$h，距边 $m px")
-    }
-
-    private fun saveAppearance() {
-        Prefs.setCornerRadiusPx(this, findViewById<SeekBar>(R.id.sbCorner).progress)
-        Prefs.setIconScale(this, 0.5f + findViewById<SeekBar>(R.id.sbIconScale).progress / 100f)
-        Prefs.setTextScale(this, 0.5f + findViewById<SeekBar>(R.id.sbTextScale).progress / 100f)
-        Prefs.setShowSeparators(this, findViewById<SwitchCompat>(R.id.swSeparators).isChecked)
-        Logx.d("外观配置已保存：图标×${"%.2f".format(0.5f + findViewById<SeekBar>(R.id.sbIconScale).progress / 100f)} 文字×${"%.2f".format(0.5f + findViewById<SeekBar>(R.id.sbTextScale).progress / 100f)}（反色按背景自动）")
     }
 
     private fun saveEntries() {

@@ -19,7 +19,6 @@ import androidx.core.content.ContextCompat
 import com.car.dockbar.R
 import com.car.dockbar.util.Logx
 import com.car.dockbar.util.Prefs
-import com.car.dockbar.vehicle.SensorBridge
 import com.car.dockbar.vehicle.VehicleController
 
 /**
@@ -51,12 +50,6 @@ class TemperaturePopup(
     private val main = Handler(Looper.getMainLooper())
     private val dismissRunnable = Runnable { hide() }
     private val AUTO_DISMISS_MS = 8000L
-    private val refreshRunnable = object : Runnable {
-        override fun run() {
-            refreshSensors()
-            main.postDelayed(this, 1000L)
-        }
-    }
 
     // 左栏：标准 ScrollView 滚轮 —— 完整温度档位（15.5~28.5 步进 0.5），滚动停止后居中项生效
     // ★ v1.4.41 高亮改「固定居中半透明遮罩」：颜色不再跟字走（滑快了会错位），
@@ -107,11 +100,13 @@ class TemperaturePopup(
 
     // 右栏 副驾
     private var btnDualSync: TextView? = null
-    private var tvCabinTemp: TextView? = null
+    private var btnCabinTemp: TextView? = null
     private var btnVentHot: TextView? = null
     private var btnHeatCold: TextView? = null
+    private var btnDriveOutside: TextView? = null
 
     var onDismissed: (() -> Unit)? = null
+    var onCabinTemperatureDisplayChanged: (() -> Unit)? = null
 
     val isShowing: Boolean
         get() = content != null
@@ -143,7 +138,6 @@ class TemperaturePopup(
     private fun buildAndShow(anchor: View?) {
         computeScale(ctx, 270)
         wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        SensorBridge.init(ctx)
         val isDriver = zone == ZONE_DRIVER
         isDriverZone = isDriver
 
@@ -280,23 +274,38 @@ class TemperaturePopup(
                 resetTimer()
             }
             // ── [P06] 车内温度 ─────────────────────
-            tvCabinTemp = valueBox("车内温度")
+            btnCabinTemp = funcBtn("车内温度") {
+                Prefs.setShowCabinTemperature(ctx, !Prefs.showCabinTemperature(ctx))
+                renderCabinTemperature()
+                onCabinTemperatureDisplayChanged?.invoke()
+                resetTimer()
+            }
             // ── [P07] 高于 25℃ 自动开主驾通风 ────────
             btnVentHot = funcBtn("高于25°通风") {
                 Prefs.setAutoSeatVentHot(ctx, !Prefs.autoSeatVentHot(ctx))
+                VehicleController.refresh(ctx)
                 render(VehicleController.state)
                 resetTimer()
             }
             // ── [P08] 低于 15℃ 自动开主/副驾加热 ────
             btnHeatCold = funcBtn("低于15°加热") {
                 Prefs.setAutoSeatHeatCold(ctx, !Prefs.autoSeatHeatCold(ctx))
+                VehicleController.refresh(ctx)
                 render(VehicleController.state)
                 resetTimer()
             }
             rightCol.addView(btnDualSync, funcLp())
-            rightCol.addView(tvCabinTemp, funcLp())
+            rightCol.addView(btnCabinTemp, funcLp())
             rightCol.addView(btnVentHot, funcLp())
             rightCol.addView(btnHeatCold, funcLp())
+            btnDriveOutside = funcBtn("D档自动外循环 关") {
+                Prefs.setAutoDriveOutside(ctx, !Prefs.autoDriveOutside(ctx))
+                Logx.d("D档自动外循环 → ${if (Prefs.autoDriveOutside(ctx)) "开启" else "关闭"}")
+                VehicleController.refresh(ctx)
+                render(VehicleController.state)
+                resetTimer()
+            }
+            rightCol.addView(btnDriveOutside, funcLp())
         }
         body.addView(rightCol, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -317,8 +326,6 @@ class TemperaturePopup(
         render(VehicleController.state)
         // 打开时滚到当前温度居中
         card.post { scrollToCurrentTemp() }
-        refreshSensors()
-        main.postDelayed(refreshRunnable, 1000L)
         resetTimer()
         Logx.d("温度弹窗：显示（${if (isDriver) "主驾" else "副驾"}）")
     }
@@ -335,18 +342,6 @@ class TemperaturePopup(
         minWidth = dp(116)
         isClickable = true
         setOnClickListener { onClick() }
-    }
-
-    /** 右栏数值方框（数字蓝字显示实际读数） */
-    private fun valueBox(label: String): TextView = TextView(ctx).apply {
-        text = "$label --"
-        textSize = sp(14f)
-        typeface = AppFont.bold(ctx)
-        gravity = Gravity.CENTER
-        setTextColor(DockIconView.accentColor)
-        background = ContextCompat.getDrawable(ctx, R.drawable.bg_dock_popup_field)
-        minHeight = dp(40)
-        minWidth = dp(116)
     }
 
     private fun funcLp(): LinearLayout.LayoutParams =
@@ -411,6 +406,7 @@ class TemperaturePopup(
                 it.text = if (sync) "双温同步 开" else "双温同步 关"
                 it.setActive(sync)
             }
+            renderCabinTemperature()
             btnVentHot?.let {
                 val on = Prefs.autoSeatVentHot(ctx)
                 it.text = if (on) "高于25°通风 开" else "高于25°通风 关"
@@ -421,15 +417,20 @@ class TemperaturePopup(
                 it.text = if (on) "低于15°加热 开" else "低于15°加热 关"
                 it.setActive(on)
             }
+            btnDriveOutside?.let {
+                val on = Prefs.autoDriveOutside(ctx)
+                it.text = "D档自动外循环 ${if (on) "开" else "关"}"
+                it.setActive(on)
+            }
         }
     }
 
-    /** 传感器类读数（车内温度 / AQI），拉取式，每秒刷新；每秒顺带重试 init（车控可能迟连） */
-    private fun refreshSensors() {
-        if (zone == ZONE_DRIVER) return
-        SensorBridge.init(ctx)
-        val cabin = SensorBridge.readFloat(SensorBridge.TEMP_INDOOR)
-        tvCabinTemp?.text = "车内温度 " + if (cabin == null) "--" else String.format("%.1f°", cabin)
+    private fun renderCabinTemperature() {
+        val button = btnCabinTemp ?: return
+        val on = Prefs.showCabinTemperature(ctx)
+        val title = "${CabinTemperatureLabel.readout(ctx)} ${if (on) "开" else "关"}"
+        if (button.text.toString() != title) button.text = title
+        button.setActive(on)
     }
 
     /** 档位显示：超出可调范围显示 "--" */
@@ -531,7 +532,6 @@ class TemperaturePopup(
 
     fun hide() {
         main.removeCallbacks(dismissRunnable)
-        main.removeCallbacks(refreshRunnable)
         val box = content ?: return
         // ★ 立即置空：快速连点时 isShowing 能马上反映「已关」，toggle 语义才正确
         content = null
@@ -546,7 +546,6 @@ class TemperaturePopup(
 
     fun destroy() {
         main.removeCallbacks(dismissRunnable)
-        main.removeCallbacks(refreshRunnable)
         val box = content
         content = null
         params = null

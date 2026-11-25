@@ -450,7 +450,6 @@ internal class SettingsPageLayout(private val activity: Activity) {
             background = ContextCompat.getDrawable(activity, R.drawable.bg_field)
             setPadding(dp(16), dp(4), dp(16), dp(4))
         }
-        separators.text = "显示分隔线"
         separators.textSize = 16f
         separators.minHeight = dp(54)
         separators.switchPadding = dp(12)

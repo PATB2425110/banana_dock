@@ -22,7 +22,7 @@ import com.car.dockbar.vehicle.VehicleController
  * 生成出来的 Dock 条目 View 附带"数据绑定类型"，
  * 服务据此在车辆信号/媒体信息变化时刷新对应控件。
  */
-enum class BindKind { NONE, TEMP_DRIVER, TEMP_PASSENGER, FAN, MUSIC, LYRIC, RECIRC, VENT, SEAT_HEAT, AIR, DEFROST_FRONT, DEFROST_REAR, STEERING_HEAT, VOLUME }
+enum class BindKind { NONE, TEMP_DRIVER, TEMP_PASSENGER, FAN, MUSIC, LYRIC, RECIRC, VENT, SEAT_HEAT, SEAT, AIR, DEFROST_FRONT, DEFROST_REAR, STEERING_HEAT, VOLUME }
 
 data class BuiltEntry(
     val view: View,
@@ -32,8 +32,7 @@ data class BuiltEntry(
     /** 组合控件（− 值 +）里中间的数值 View；服务按 BindKind 订阅刷新时用 */
     val valueView: DockValueView? = null,
     /**
-     * ★ v3.13.8：**固定宽度（px）** —— >0 时该条目锁死宽度、不随音乐卡伸缩。
-     * 1 槽项 98、3 槽温度组合 290、D08 风速 250（由 create() 统一按 span 换算）。
+     * 条目的基础宽度（px），必要时按比例分配。普通 1 槽项 98、温度组合 290、风速 220。
      */
     val fixedWidthPx: Int = 0,
     /**
@@ -41,7 +40,9 @@ data class BuiltEntry(
      * 钳到 [flexMinPx, flexMaxPx] = 295~500px。
      */
     val flexMinPx: Int = 0,
-    val flexMaxPx: Int = 0
+    val flexMaxPx: Int = 0,
+    val lockedWidthPx: Int = 0,
+    val lockedHeightPx: Int = 0
 )
 
 /**
@@ -80,6 +81,9 @@ class DockEntryViewFactory(
     private val barHeightPx = Prefs.dockHeightPx(ctx)
 
     companion object {
+        const val HOME_TOUCH_WIDTH_PX = 130
+        private const val HOME_TOUCH_HEIGHT_PX = 128
+
         /**
          * ★ v3.13.7：**D08 风速组合按钮「− 值 +」整体宽度**（用户指定）。
          * v3.13.7 = 250px；★ v3.13.9 = **220px 恒定**。
@@ -93,7 +97,7 @@ class DockEntryViewFactory(
         const val FAN_COMBO_ARROW_PX = 40
 
         // ── ★ v3.13.8 固定宽度规格（用户逐项指定，其它项不随音乐卡伸缩）──
-        /** 1 槽条目（HOME/歌词/设置/快捷应用/风向/通风/循环/座椅…）固定宽度 */
+        /** 普通 1 槽条目的基础宽度 */
         const val SLOT_FIXED_PX = 98
         /** 3 槽温度组合按钮（主驾/副驾）固定宽度 */
         const val SPAN3_FIXED_PX = 290
@@ -118,7 +122,7 @@ class DockEntryViewFactory(
         //  其余条目按 span 换算固定像素（1 槽 98 / 3 槽 290）。
         return when {
             built.bind == BindKind.MUSIC -> built
-            built.fixedWidthPx > 0 -> built
+            built.fixedWidthPx > 0 || built.lockedWidthPx > 0 -> built
             else -> built.copy(fixedWidthPx = fixedWidthFor(built.span))
         }
     }
@@ -162,7 +166,9 @@ class DockEntryViewFactory(
             //   （只缩 D01 这一个图标，其他内置图标尺寸不动）。
             Builtin.HOME -> BuiltEntry(
                 icon(R.drawable.ic_home_circle, (iconPx * 0.8f).toInt()) { onHomeClick() },
-                sp, sep, BindKind.NONE
+                sp, sep, BindKind.NONE,
+                lockedWidthPx = HOME_TOUCH_WIDTH_PX,
+                lockedHeightPx = HOME_TOUCH_HEIGHT_PX
             )
 
             Builtin.SETTINGS -> BuiltEntry(
@@ -228,10 +234,11 @@ class DockEntryViewFactory(
             )
 
             // ★ v1.4.34：座椅按钮单击 → 座椅弹窗（通风/加热档位，不再进座椅设置 App）
-            // ★ v1.5.14：用**纯座椅**图标（ic_open_seat），不再跟「座椅加热」共用带热浪的那张
             Builtin.SEAT -> BuiltEntry(
-                icon(R.drawable.ic_seat_open, iconPx) { v -> onShowSeatPopup(v) },
-                sp, sep, BindKind.NONE
+                icon(R.drawable.ic_seat_open, iconPx, preserveClimateArrows = true) { view ->
+                    onShowSeatPopup(view)
+                },
+                sp, sep, BindKind.SEAT
             )
 
             Builtin.TEMP_DOWN_DRIVER -> BuiltEntry(
@@ -279,7 +286,9 @@ class DockEntryViewFactory(
             )
 
             Builtin.AIR -> {
-                val v = icon(R.drawable.ic_airflow, bigPx) { view -> onShowAirDirection(view) }
+                val v = icon(R.drawable.ic_blowing_all, bigPx, preserveClimateArrows = true) { view ->
+                    onShowAirDirection(view)
+                }
                 v.setOnLongClickListener {
                     openAirDirection()
                     true
@@ -336,7 +345,9 @@ class DockEntryViewFactory(
             )
 
             Builtin.RECIRC -> BuiltEntry(
-                icon(R.drawable.ic_recirc, bigPx) { VehicleController.toggleRecirc(ctx) },
+                icon(R.drawable.ic_ac_cycle_inner, bigPx, preserveClimateArrows = true) {
+                    VehicleController.toggleRecirc(ctx)
+                },
                 sp, sep, BindKind.RECIRC
             )
 
@@ -344,14 +355,18 @@ class DockEntryViewFactory(
             // ★ v1.5.11 #13：默认不在 Dock（DockEntries.defaults() 里没有它），
             //   用户在「Dock 图标设置 → 添加内置控件」手动加进来才会有。
             Builtin.DEFROST_FRONT -> BuiltEntry(
-                icon(R.drawable.ic_defrost, bigPx) { VehicleController.toggleDefrostFront(ctx) },
+                icon(R.drawable.ic_defrost, bigPx, preserveClimateArrows = true) {
+                    VehicleController.toggleDefrostFront(ctx)
+                },
                 sp, sep, BindKind.DEFROST_FRONT
             )
 
             // ── [D24] 后挡除霜 ─────────────────────────
             // ★ v3.1：同样默认不在 Dock，需在「Dock 图标设置 → 添加内置控件」手动添加。
             Builtin.DEFROST_REAR -> BuiltEntry(
-                icon(R.drawable.ic_rear_defrost, bigPx) { VehicleController.toggleDefrostRear(ctx) },
+                icon(R.drawable.ic_rear_defrost, bigPx, preserveClimateArrows = true) {
+                    VehicleController.toggleDefrostRear(ctx)
+                },
                 sp, sep, BindKind.DEFROST_REAR
             )
 
@@ -434,9 +449,10 @@ class DockEntryViewFactory(
         preserveColors: Boolean = false,
         /** ★ v1.4.97 #10：可选长按行为（D05 长按 = 打开快捷应用设置） */
         onLong: (() -> Unit)? = null,
+        preserveClimateArrows: Boolean = false,
         onClick: (View) -> Unit
     ): DockIconView {
-        val v = DockIconView(ctx, res, sizePx, preserveColors)
+        val v = DockIconView(ctx, res, sizePx, preserveColors, preserveClimateArrows)
         v.setOnClickListener {
             onInteraction()
             onClick(v)

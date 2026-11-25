@@ -179,7 +179,16 @@ object SensorBridge {
     }
 
     /** ★ v1.4.72：当前点火状态（null = 读不到；否则用 [Ignition.label] 转文字） */
-    fun readIgnitionState(): Int? = readEvent(IGNITION_STATE)
+    fun readIgnitionState(): Int? = normalizeIgnition(readEvent(IGNITION_STATE))
+
+    /** ISensorEvent constants from the shipped ECarX SDK; never mask unknown raw values. */
+    internal fun normalizeIgnition(raw: Int?): Int? = when (raw) {
+        0, 0x200102, 0x200103 -> Ignition.OFF // LOCK/OFF
+        1, 0x200104 -> Ignition.ACC
+        2, 0x200105, 0x200107 -> Ignition.ON // ON/DRIVING
+        3, 0x200106 -> Ignition.START
+        else -> null // UNDEFINED, sentinels, unavailable signals
+    }
 
     /**
      * 读空气质量：**优先 AQI，取不到退回 PM2.5**（μg/m³）。

@@ -16,15 +16,12 @@ import kotlin.math.roundToInt
 /**
  * Dock 栏根容器。
  *
- * ★ v3.13.8 布局模型（用户指定规格）：**固定项 + 唯一弹性项**。
- *  - 固定项：1 槽 98px、3 槽温度组合 290px、D08 风速 250px —— 恒定不伸缩；
- *  - 弹性项（音乐卡）：宽度 = 总宽 - 全部固定项，钳到 295~500px。
- * 条目宽度由 [Lp.fixedWidthPx] / [Lp.flexMinPx]+[Lp.flexMaxPx] 决定，
- * [Lp.span] 退化为纯元数据（设置页与配置迁移还在读）。
+ * HOME 优先保留锁定尺寸；音乐卡在 295~500px 区间内伸缩，
+ * 其余条目按基础宽度等比分配余量。[Lp.span] 仅作为元数据保留。
  *
  * 同时它自己绘制：
  *  - 圆角半透明底色（透明度 / 颜色 / 圆角都可在配置页实时调）
- *  - 分组竖分隔线（画在条目边界上，不占布局宽度）
+ *  - 音乐卡两侧的竖分隔线（画在卡片边缘，不占布局宽度）
  */
 class DockLayout @JvmOverloads constructor(
     context: Context,
@@ -32,23 +29,21 @@ class DockLayout @JvmOverloads constructor(
 ) : ViewGroup(context, attrs) {
 
     /**
-     * ★ v3.13.8 布局模型：**固定项 + 唯一弹性项（音乐卡）**。
-     *
-     * @param fixedWidthPx >0 = 该条目锁死固定宽度（px）。
-     *   1 槽项 98、3 槽温度组合 290、D08 风速 250 —— 这些宽度**不随音乐卡伸缩**。
-     * @param flexMinPx / flexMaxPx >0 = 弹性区间：该条目宽度 = 总宽 - 全部固定项，
-     *   再钳到 [flexMinPx, flexMaxPx]。当前只有音乐卡用（295~500px）。
-     *   音乐卡钳到上限后多出的空间、或保住下限后缺的空间，
-     *   由各固定项**等比**分摊/让出（主场景 1920 宽时恰好 =0，固定项纹丝不动）。
-     * @param span 不再参与宽度计算，仅作元数据保留（设置页/迁移逻辑还在读它）。
+     * @param fixedWidthPx 用于按比例分配的基础宽度。
+     * @param flexMinPx 音乐卡宽度下限。
+     * @param flexMaxPx 音乐卡宽度上限。
+     * @param lockedWidthPx 大于 0 时优先保留该宽度。
+     * @param lockedHeightPx 大于 0 时限制高度，否则占满 Dock。
      */
     class Lp(
         var span: Int,
         var separatorBefore: Boolean,
         var fixedWidthPx: Int = 0,
         var flexMinPx: Int = 0,
-        var flexMaxPx: Int = 0
-    ) : ViewGroup.LayoutParams(0, 0)
+        var flexMaxPx: Int = 0,
+        lockedWidthPx: Int = 0,
+        lockedHeightPx: Int = 0
+    ) : ViewGroup.LayoutParams(lockedWidthPx, lockedHeightPx)
 
     /**
      * ★ v3.13.0：磨砂玻璃样式**已整体移除**。
@@ -128,20 +123,11 @@ class DockLayout @JvmOverloads constructor(
         return super.dispatchTouchEvent(ev)
     }
 
-    /**
-     * 添加一个条目。
-     * @param fixedWidthPx >0 = 锁死固定宽度（px）。
-     * @param flexMinPx / flexMaxPx >0 = 弹性区间（音乐卡 295~500）。
-     */
-    fun addItem(
-        v: View,
-        span: Int,
-        separatorBefore: Boolean = false,
-        fixedWidthPx: Int = 0,
-        flexMinPx: Int = 0,
-        flexMaxPx: Int = 0
-    ) {
-        addView(v, Lp(span, separatorBefore, fixedWidthPx, flexMinPx, flexMaxPx))
+    fun addItem(entry: BuiltEntry) {
+        addView(entry.view, Lp(
+            entry.span, entry.separator, entry.fixedWidthPx, entry.flexMinPx, entry.flexMaxPx,
+            entry.lockedWidthPx, entry.lockedHeightPx
+        ))
     }
 
     /** 尺寸变化后渐变要重新构造（LinearGradient 绑定的是固定坐标） */
@@ -262,66 +248,65 @@ class DockLayout @JvmOverloads constructor(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val w = MeasureSpec.getSize(widthMeasureSpec)
-        val h = MeasureSpec.getSize(heightMeasureSpec)
+        val dockWidth = MeasureSpec.getSize(widthMeasureSpec)
+        val dockHeight = MeasureSpec.getSize(heightMeasureSpec)
 
         if (lefts.size < childCount) {
             lefts = IntArray(childCount)
             rights = IntArray(childCount)
         }
 
-        // ★ v3.13.8：**固定项 + 唯一弹性项**布局模型（用户指定规格）：
-        //   固定项 = 1 槽 98px / 3 槽组合 290px / D08 250px，宽度恒定不随音乐卡变；
-        //   音乐卡 = 总宽 - 全部固定项，钳到 295~500px。
-        //   主场景（1920 宽 / 默认 12 条目）：剩余 = 306px 落在区间内，
-        //   固定项 scale=1 纹丝不动。
-        //   音乐卡顶到 500（删了条目）多出的空间、或保住 295（加了条目）缺的
-        //   空间，由各固定项**等比**放大/让出，总宽恒等于 w、不留空。
         var fixedTotal = 0
+        var lockedTotal = 0
         var flexIdx = -1
         var flexMin = 0
         var flexMax = 0
-        for (i in 0 until childCount) {
-            val lp = getChildAt(i).layoutParams as Lp
-            if (lp.flexMaxPx > 0 && flexIdx < 0) {
-                flexIdx = i; flexMin = lp.flexMinPx; flexMax = lp.flexMaxPx
-            } else {
-                fixedTotal += lp.fixedWidthPx.coerceAtLeast(0)
+        for (index in 0 until childCount) {
+            val itemParams = getChildAt(index).layoutParams as Lp
+            when {
+                itemParams.width > 0 -> lockedTotal += itemParams.width
+                itemParams.flexMaxPx > 0 && flexIdx < 0 -> {
+                    flexIdx = index
+                    flexMin = itemParams.flexMinPx
+                    flexMax = itemParams.flexMaxPx
+                }
+                else -> fixedTotal += itemParams.fixedWidthPx.coerceAtLeast(0)
             }
         }
 
-        // 无音乐卡时也按比例分摊整栏宽度；不改变子控件图标、文字尺寸。
-        val plan = DockWidthPlan.create(w, fixedTotal, flexIdx >= 0, flexMin, flexMax)
-        val musicW = plan.flexWidth
-        val scale = plan.fixedScale
+        val plan = DockWidthPlan.create(dockWidth, fixedTotal, flexIdx >= 0, flexMin, flexMax, lockedTotal)
 
         // 用浮点累计游标，避免逐项取整造成累计误差（最后一项自动补齐尾差）
         var cursor = plan.startX
-        for (i in 0 until childCount) {
-            val c = getChildAt(i)
-            val lp = c.layoutParams as Lp
-            val segW = if (i == flexIdx) musicW.toFloat()
-            else (lp.fixedWidthPx * scale).coerceAtLeast(0f)
-            val l = cursor.roundToInt()
-            cursor += segW
-            val r = cursor.roundToInt()
-            lefts[i] = l
-            rights[i] = r
-            val cw = (r - l).coerceAtLeast(0)
-            c.measure(
-                MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+        for (index in 0 until childCount) {
+            val child = getChildAt(index)
+            val itemParams = child.layoutParams as Lp
+            val segmentWidth = when {
+                index == flexIdx -> plan.flexWidth.toFloat()
+                itemParams.width > 0 -> itemParams.width * plan.lockedScale
+                else -> (itemParams.fixedWidthPx * plan.fixedScale).coerceAtLeast(0f)
+            }
+            val left = cursor.roundToInt()
+            cursor += segmentWidth
+            val right = cursor.roundToInt()
+            lefts[index] = left
+            rights[index] = right
+            val itemHeight = itemParams.height.takeIf { it > 0 }?.coerceAtMost(dockHeight) ?: dockHeight
+            child.measure(
+                MeasureSpec.makeMeasureSpec(right - left, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(itemHeight, MeasureSpec.EXACTLY)
             )
         }
-        setMeasuredDimension(w, h)
+        setMeasuredDimension(dockWidth, dockHeight)
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        for (i in 0 until childCount) {
-            val c = getChildAt(i)
-            val left = if (i < lefts.size) lefts[i] else 0
-            val right = if (i < rights.size) rights[i] else width
-            c.layout(left, 0, right, height)
+        for (index in 0 until childCount) {
+            val child = getChildAt(index)
+            val left = if (index < lefts.size) lefts[index] else 0
+            val right = if (index < rights.size) rights[index] else width
+            val top = (height - child.measuredHeight) / 2
+            child.layout(left, top, right, top + child.measuredHeight)
         }
     }
 
@@ -355,14 +340,20 @@ class DockLayout @JvmOverloads constructor(
             if (cr > 0f) canvas.drawRoundRect(rect, cr, cr, bgPaint)
             else canvas.drawRect(rect, bgPaint)
         }
-        // ② 分隔线：★ 每两个相邻条目之间都画（不再按 separatorBefore 分组边界）
-        if (!showSeparators) return
-        sepPaint.color = separatorColor
-        val inset = height * separatorInsetRatio
-        for (i in 1 until childCount) {
-            if (i >= lefts.size) continue
-            val x = lefts[i].toFloat()
-            canvas.drawLine(x, inset, x, height - inset, sepPaint)
+        // ② 分隔线：只画音乐卡两侧，贴 Dock 边缘时也保留整根线。
+        if (!showSeparators || width < 2) return
+        for (index in 0 until childCount) {
+            val card = getChildAt(index)
+            if (card !is DockMusicView || card.visibility != View.VISIBLE || card.width <= 0) continue
+
+            sepPaint.color = separatorColor
+            val inset = height * separatorInsetRatio
+            val halfStroke = sepPaint.strokeWidth / 2f
+            val leftEdge = card.left.toFloat().coerceAtLeast(halfStroke)
+            val rightEdge = card.right.toFloat().coerceAtMost(width - halfStroke)
+            canvas.drawLine(leftEdge, inset, leftEdge, height - inset, sepPaint)
+            canvas.drawLine(rightEdge, inset, rightEdge, height - inset, sepPaint)
+            break
         }
     }
 

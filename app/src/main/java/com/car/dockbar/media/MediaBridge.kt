@@ -57,6 +57,7 @@ object MediaBridge {
      * 只有标准会话没有真实歌名时才用这条，避免盖住汽水 / 网易云。
      */
     private const val FLYME_MUSIC = "com.flyme.auto.music"
+    private const val FANSHU = "io.dushu.car"
     private var noteTitle = ""
     private var noteArtist = ""
     private var noteArt: Bitmap? = null
@@ -239,8 +240,17 @@ object MediaBridge {
         publishNote()
     }
 
-    private fun sessionHasRealTitle(): Boolean =
-        isRealTitle(controller?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE))
+    private fun sessionTitle(session: MediaController?): String? = runCatching {
+        mediaTitle(session?.metadata, session?.packageName)
+    }.getOrNull()
+
+    private fun mediaTitle(metadata: MediaMetadata?, packageName: String?): String? {
+        if (packageName == FANSHU) {
+            val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            if (isRealTitle(artist)) return artist
+        }
+        return metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+    }
 
     private fun attachNoteToken(token: MediaSession.Token) {
         val ctx = appCtx ?: return
@@ -312,7 +322,7 @@ object MediaBridge {
             // MediaController.getPackageName() 是公开 API（Token.describe() 是 @hide）
             val pkg = runCatching { c.packageName }.getOrNull() ?: "?"
             val playing = c.playbackState?.state == PlaybackState.STATE_PLAYING
-            val title = runCatching { c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) }.getOrNull()
+            val title = runCatching { mediaTitle(c.metadata, pkg) }.getOrNull()
             Logx.d(
                 "媒体：会话[" + i + "] pkg=" + pkg + " playing=" + playing +
                 " 有封面=" + hasArt(c) + " 打分=" + scoreOf(c) + " title=" + (title ?: "-")
@@ -337,9 +347,7 @@ object MediaBridge {
             best = list.first { scoreOf(it) == top }
         }
 
-        val bestTitle = runCatching {
-            best?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
-        }.getOrNull()
+        val bestTitle = sessionTitle(best)
         // 标准会话没有歌名时，保留 Flyme / QQ 通知里的那条
         if (usingNote && isRealTitle(noteTitle) && !isRealTitle(bestTitle)) {
             publishNote()
@@ -378,9 +386,7 @@ object MediaBridge {
                 st == PlaybackState.STATE_NONE ||
                 st == PlaybackState.STATE_ERROR
         val art = hasArt(c)
-        val titled = !TextUtils.isEmpty(
-            runCatching { c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) }.getOrNull()
-        )
+        val titled = !TextUtils.isEmpty(sessionTitle(c))
         return when {
             dead -> 0
             playing && art -> 4
@@ -458,13 +464,18 @@ object MediaBridge {
         val c = controller
         val md = runCatching { c?.metadata }.getOrNull()
         val ps = runCatching { c?.playbackState }.getOrNull()
+        val packageName = runCatching { c?.packageName }.getOrNull()
 
-        val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
-        val artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-            ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-            ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
-            ?: ""
-        val album = md?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
+        val title = mediaTitle(md, packageName).orEmpty()
+        val album = md?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
+        val artist = if (packageName == FANSHU) {
+            album
+        } else {
+            md?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+                ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
+                ?: ""
+        }
         val art = pickArt(md)
         // ★ v1.4.74：专辑图诊断 —— 把 MediaMetadata 里所有 key 打出来，
         //   这样就知道播放器到底填了什么（Bitmap? URI? 都没有?）
@@ -845,9 +856,9 @@ object MediaBridge {
     /** 打开当前播放器界面。成功返回 true，无会话或启动失败返回 false */
     fun openPlayer(ctx: Context): Boolean {
         val c = controller
-        val sessionTitle = runCatching { c?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) }.getOrNull()
+        val title = sessionTitle(c)
         val pkg = runCatching { c?.packageName }.getOrNull()
-        if (isRealTitle(sessionTitle) && !pkg.isNullOrBlank() && pkg != "com.android.bluetooth") {
+        if (isRealTitle(title) && !pkg.isNullOrBlank() && pkg != "com.android.bluetooth") {
             val pi = runCatching { c?.sessionActivity }.getOrNull()
             if (pi != null) {
                 runCatching { pi.send() }.onSuccess {

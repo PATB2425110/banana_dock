@@ -23,7 +23,8 @@ class DockIconView @JvmOverloads constructor(
      * true = 保留矢量图自带的颜色（如座椅通风里的蓝色标识），只用透明度表现激活态；
      * false = 整体染成白色 / 强调色
      */
-    private val preserveColors: Boolean = false
+    private val preserveColors: Boolean = false,
+    private val preserveClimateArrows: Boolean = false
 ) : FrameLayout(context) {
 
     companion object {
@@ -49,6 +50,7 @@ class DockIconView @JvmOverloads constructor(
 
     val image = ImageView(context)
     private var active = false
+    private var climateIconRes = -1
     /** true = 图标用外部传入的 Drawable 自绘（如风向/座椅/循环的复合图标），不再上色 */
     private var custom = false
 
@@ -57,7 +59,7 @@ class DockIconView @JvmOverloads constructor(
         image.layoutParams = LayoutParams(iconPx, iconPx, Gravity.CENTER)
         image.scaleType = ImageView.ScaleType.FIT_CENTER
         addView(image)
-        if (iconRes != 0) image.setImageResource(iconRes)
+        if (iconRes != 0) setIconDrawable(iconRes)
         setBackgroundResource(R.drawable.bg_item_press)
         isClickable = true
         isFocusable = false
@@ -66,8 +68,17 @@ class DockIconView @JvmOverloads constructor(
 
     fun setIcon(@DrawableRes res: Int) {
         custom = false
-        image.setImageResource(res)
+        setIconDrawable(res)
         applyTint()
+    }
+
+    private fun setIconDrawable(@DrawableRes res: Int) {
+        if (!preserveClimateArrows) {
+            image.setImageResource(res)
+        } else if (climateIconRes != res) {
+            climateIconRes = res
+            image.setImageDrawable(if (res == 0) null else context.getDrawable(res)?.mutate())
+        }
     }
 
     /**
@@ -86,6 +97,7 @@ class DockIconView @JvmOverloads constructor(
     /** 用自绘 Drawable 作为图标（颜色由 Drawable 自己控制，不再染白/强调色） */
     fun setDynamic(d: android.graphics.drawable.Drawable) {
         custom = true
+        climateIconRes = -1
         // ★ v3.1：先清掉颜色滤镜。
         //   init 里 applyTint() 已经给 ImageView 挂上白色 ColorFilter，
         //   而 setImageDrawable 不会自动清滤镜 → 用户自己的 App 图标被整张罩成白色。
@@ -104,7 +116,12 @@ class DockIconView @JvmOverloads constructor(
 
     private fun applyTint() {
         if (custom) return
-        if (preserveColors) {
+        if (preserveClimateArrows) {
+            image.clearColorFilter()
+            image.isActivated = fgColor == Color.BLACK
+            image.isSelected = active
+            image.alpha = 1f
+        } else if (preserveColors) {
             image.clearColorFilter()
             image.alpha = if (active) 1f else 0.72f
         } else {
@@ -120,20 +137,19 @@ class DockIconView @JvmOverloads constructor(
 class VolumeDockButton(context: Context, iconPx: Int) : FrameLayout(context) {
     private val icon = DockIconView(
         context,
-        R.drawable.ic_volume,
+        DockControlIcons.volume(0),
         (iconPx * 0.8f).roundToInt().coerceAtLeast(1)
     )
     private val level = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_PX, iconPx * 0.2f * 2f)
-        setTextColor(DockIconView.fgColor)
+        setTextColor(context.getColor(R.color.settings_accent))
         typeface = AppFont.bold(context)
         includeFontPadding = false
         gravity = Gravity.CENTER
         text = "0"
     }
 
-    var shownLevel: Int = 0
-        private set
+    private var shownLevel: Int = 0
 
     init {
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
@@ -152,11 +168,13 @@ class VolumeDockButton(context: Context, iconPx: Int) : FrameLayout(context) {
         })
     }
 
-    fun setLevel(n: Int) {
-        shownLevel = n
-        val text = n.toString()
-        if (level.text.toString() != text) level.text = text
-        level.setTextColor(DockIconView.fgColor)
+    fun setLevel(volume: Int) {
+        if (shownLevel == volume) return
+        val previousIcon = DockControlIcons.volume(shownLevel)
+        val nextIcon = DockControlIcons.volume(volume)
+        shownLevel = volume
+        level.text = volume.toString()
+        if (previousIcon != nextIcon) icon.setIcon(nextIcon)
     }
 }
 
@@ -354,7 +372,8 @@ class DockMusicView @JvmOverloads constructor(
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         setBackgroundResource(R.drawable.bg_item_press)
         isClickable = true
-        setPadding((4 * textScale).toInt(), 0, (10 * textScale).toInt(), 0)
+        val rightPadding = (10 * textScale).toInt().coerceIn(0, SIDE_GAP_PX)
+        setPadding(SIDE_GAP_PX, 0, rightPadding, 0)
 
         // 封面（占位是紫粉渐变 + 音符）
         val albumFrame = FrameLayout(context)
@@ -468,6 +487,8 @@ class DockMusicView @JvmOverloads constructor(
     }
 
     companion object {
+        private const val SIDE_GAP_PX = 15
+
         /** ★ v3.13.9：播放键自适应规格（px），用户指定 ——
          *  卡宽 295 → 图标 32 / 热区 70；卡宽 500 → 图标 40 / 热区 100，中间线性
          *  （v3.13.8 时图标上限是 50，v3.13.9 改 40） */

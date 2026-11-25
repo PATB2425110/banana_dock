@@ -8,6 +8,7 @@
     <string name="title_entries">跳转入口</string>
     <string name="title_channels">车控通道</string>
     <string name="title_log">运行日志</string>
+    <string name="music_card_separators">音乐卡两侧分隔线</string>
 
     <string name="btn_start">开启 Dock 悬浮栏</string>
     <string name="btn_stop">关闭 Dock 悬浮栏</string>

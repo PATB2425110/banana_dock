@@ -22,4 +22,10 @@
         android:strokeWidth="3"
         android:strokeLineCap="round"
         android:pathData="M46,20c8,6 8,18 0,24" />
+    <path
+        android:strokeColor="#ffffffff"
+        android:strokeAlpha="0.9"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M50,14c12,9 12,27 0,36" />
 </vector>

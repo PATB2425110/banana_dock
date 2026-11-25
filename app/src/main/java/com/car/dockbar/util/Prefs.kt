@@ -69,7 +69,7 @@ object Prefs {
     fun cornerRadiusPx(ctx: Context) = sp(ctx).getInt("corner_radius_px", 14)
     fun setCornerRadiusPx(ctx: Context, v: Int) = sp(ctx).edit().putInt("corner_radius_px", v).apply()
 
-    /** 是否画分组竖分隔线 */
+    /** 是否显示 Dock 音乐卡两侧的分隔线 */
     fun showSeparators(ctx: Context) = sp(ctx).getBoolean("show_separators", true)
     fun setShowSeparators(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("show_separators", v).apply()
 
@@ -97,6 +97,10 @@ object Prefs {
     /** 点击"主驾/副驾温度"时，是否同时把两侧温度联动 */
     fun syncTemp(ctx: Context) = sp(ctx).getBoolean("sync_temp", false)
     fun setSyncTemp(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("sync_temp", v).apply()
+
+    fun showCabinTemperature(ctx: Context) = sp(ctx).getBoolean("show_cabin_temperature", false)
+    fun setShowCabinTemperature(ctx: Context, enabled: Boolean) =
+        sp(ctx).edit().putBoolean("show_cabin_temperature", enabled).apply()
 
     // ---------------- 跳转入口 ----------------
     // ---- 跳转入口默认值：来自车机实测日志，用户可在配置页覆盖 ----
@@ -165,17 +169,22 @@ object Prefs {
     fun tempStep(ctx: Context) = sp(ctx).getFloat("temp_step_v2", 1.0f)
     fun setTempStep(ctx: Context, v: Float) = sp(ctx).edit().putFloat("temp_step_v2", v).apply()
 
-    /** 第一次读到车外温度时：高于 25℃ 是否打开主驾座椅通风。 */
+    /** 每次有效点火周期：车外高于25℃，主驾通风未开启时自动开3档。 */
     fun autoSeatVentHot(ctx: Context) = sp(ctx).getBoolean("auto_seat_vent_hot", true)
     fun setAutoSeatVentHot(ctx: Context, v: Boolean) =
         sp(ctx).edit().putBoolean("auto_seat_vent_hot", v).apply()
 
-    /** 第一次读到车外温度时：低于 15℃ 是否打开主驾和副驾座椅加热。 */
+    /** 每次有效点火周期：车外低于15℃，主副驾加热未开启时各开3档。 */
     fun autoSeatHeatCold(ctx: Context) = sp(ctx).getBoolean("auto_seat_heat_cold", true)
     fun setAutoSeatHeatCold(ctx: Context, v: Boolean) =
         sp(ctx).edit().putBoolean("auto_seat_heat_cold", v).apply()
 
-    /** 上面两条只判断一次。读到有效车外温度后置位，之后不再自动开。 */
+    /** Once per D-gear entry; opt-in and independent of seat automation. */
+    fun autoDriveOutside(ctx: Context) = sp(ctx).getBoolean("auto_drive_outside", false)
+    fun setAutoDriveOutside(ctx: Context, value: Boolean) =
+        sp(ctx).edit().putBoolean("auto_drive_outside", value).apply()
+
+    /** 旧安装期一次性标记，仅保留键兼容；新的点火周期自动功能不再读取它。 */
     fun ambientSeatDone(ctx: Context) = sp(ctx).getBoolean("ambient_seat_once", false)
     fun setAmbientSeatDone(ctx: Context, v: Boolean) =
         sp(ctx).edit().putBoolean("ambient_seat_once", v).apply()

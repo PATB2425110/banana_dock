@@ -53,10 +53,9 @@ class AirDirectionPopup(private val ctx: Context) {
         val root: LinearLayout,
         val img: android.widget.ImageView
     ) {
-        /** 激活态：图标染强调色，未激活用普通前景色 + 0.6 透明度 */
+        /** 激活时只保留箭头的蓝色，未激活用普通前景色。 */
         fun setActive(on: Boolean) {
-            val c = if (on) DockIconView.accentColor else DockIconView.popupFg
-            img.setColorFilter(c)
+            if (on) img.clearColorFilter() else img.setColorFilter(DockIconView.popupFg)
             root.alpha = if (on) 1f else 0.6f
         }
     }

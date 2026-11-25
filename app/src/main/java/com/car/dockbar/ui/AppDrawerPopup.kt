@@ -1,14 +1,13 @@
 package com.car.dockbar.ui
 
 import android.content.Context
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import com.car.dockbar.R
 import com.car.dockbar.model.AppDrawerApp
 import com.car.dockbar.model.AppDrawerApps
@@ -16,7 +15,7 @@ import com.car.dockbar.util.IntentLauncher
 import com.car.dockbar.util.Logx
 
 /**
- * 半透明 2×3 应用快捷面板，作为独立 overlay 显示在 Dock 上方。
+ * 深色圆角 2×3 应用快捷面板，作为独立 overlay 显示在 Dock 上方。
  *
  * 遵循 [DockPopupChrome] 统一规范：
  *  1. 位置贴着触发它的「快捷应用」Dock 图标（[show] 传入锚点 View）；
@@ -90,20 +89,15 @@ class AppDrawerPopup(
     private fun buildContent(): LinearLayout {
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(context, R.drawable.bg_dock_popup_card)
             setPadding(dp(12), dp(8), dp(12), dp(10))
-            background = GradientDrawable().apply {
-                setColor(0xD91B2029.toInt())
-                cornerRadius = dp(16).toFloat()
-                setStroke(dp(1), 0x55FFFFFF)
-            }
-            elevation = dp(16).toFloat()
         }
 
         // 标题行（规范第 3 条：不放 × 关闭按钮）
         panel.addView(TextView(context).apply {
             text = "快捷应用"
             textSize = sp(15f)
-            setTextColor(Color.WHITE)
+            setTextColor(DockIconView.popupFg)
             typeface = AppFont.bold(context)
             gravity = Gravity.CENTER_VERTICAL
         }, LinearLayout.LayoutParams(
@@ -242,7 +236,8 @@ class AppDrawerPopup(
         }
         val title = TextView(context).apply {
             textSize = sp(11f)
-            setTextColor(0xF2FFFFFF.toInt())
+            setTextColor(DockIconView.popupFg)
+            typeface = AppFont.bold(context)
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END

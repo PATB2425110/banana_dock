@@ -429,7 +429,7 @@
                 android:id="@+id/swSeparators"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="显示分组竖分隔线"
+                android:text="@string/music_card_separators"
                 android:textColor="@color/text_primary" />
 
         </LinearLayout>
