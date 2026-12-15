@@ -974,6 +974,7 @@ object VehicleController {
     private fun readGroup(c: Context, group: VehicleRefreshGroup, forceProbe: Boolean): GroupReading {
         if (!Prefs.vehicleApiEnabled(c) || Prefs.simulate(c)) return EMPTY_READING
         if (group == VehicleRefreshGroup.SENSORS) {
+            SensorBridge.init(c)
             return GroupReading(
                 EMPTY_READING.values, 0, SensorBridge.readIgnitionState(),
                 SensorBridge.readFloat(SensorBridge.TEMP_INDOOR),
@@ -1114,18 +1115,37 @@ object VehicleController {
         val backend = if (simulated) "模拟数据" else if (connected) VehicleBridge.backend.label else "未连接"
         val previous = state
         var sensorsChanged = false
-        if (group == VehicleRefreshGroup.SENSORS && !simulated) {
-            reading.ignition?.let {
-                if (ignitionState != it) { ignitionState = it; sensorsChanged = true }
+        if (group == VehicleRefreshGroup.SENSORS) {
+            val connectionChanged = !simulated && connected && sensorTemperatureConnection != connection
+            if (simulated || !connected || connectionChanged) {
+                if (cabinTempC != null || ambientTempC != null) sensorsChanged = true
+                cabinTempC = null
+                ambientTempC = null
+                cabinTempObservedAtMs = 0L
+                ambientTempObservedAtMs = 0L
+                sensorTemperatureConnection = if (connectionChanged) connection else Long.MIN_VALUE
             }
-            reading.indoor?.takeIf { it.isFinite() && it > -40f && it < 90f }?.let {
-                if (cabinTempC == null || kotlin.math.abs(cabinTempC!! - it) >= 0.05f) {
-                    cabinTempC = it
-                    sensorsChanged = true
+            if (!simulated && connected) {
+                val now = SystemClock.elapsedRealtime()
+                reading.ignition?.let {
+                    if (ignitionState != it) { ignitionState = it; sensorsChanged = true }
                 }
-            }
-            reading.ambient?.takeIf { it.isFinite() && it > -40f && it < 90f }?.let {
-                if (ambientTempC != it) { ambientTempC = it; sensorsChanged = true }
+                reading.indoor?.takeIf { it.isFinite() && it > -40f && it < 90f }?.let {
+                    if (cabinTempC == null || kotlin.math.abs(cabinTempC!! - it) >= 0.05f ||
+                        now - cabinTempObservedAtMs > SENSOR_TEMPERATURE_MAX_AGE_MS
+                    ) {
+                        cabinTempC = it
+                        sensorsChanged = true
+                    }
+                    cabinTempObservedAtMs = now
+                }
+                reading.ambient?.takeIf { it.isFinite() && it > -40f && it < 90f }?.let {
+                    if (ambientTempC != it || now - ambientTempObservedAtMs > SENSOR_TEMPERATURE_MAX_AGE_MS) {
+                        ambientTempC = it
+                        sensorsChanged = true
+                    }
+                    ambientTempObservedAtMs = now
+                }
             }
         }
         val power = reading.powerRaw
@@ -1654,6 +1674,36 @@ object VehicleController {
     @Volatile
     var cabinTempC: Float? = null
         private set
+    private const val SENSOR_TEMPERATURE_MAX_AGE_MS = 10_000L
+    private var sensorTemperatureConnection = Long.MIN_VALUE
+    private var cabinTempObservedAtMs = 0L
+    private var ambientTempObservedAtMs = 0L
+
+    internal data class SensorTemperatureSnapshot(
+        val cabinC: Float?,
+        val ambientC: Float?,
+        val nextExpiryAtMs: Long?
+    )
+
+    internal fun sensorTemperatureSnapshot(
+        nowMs: Long = SystemClock.elapsedRealtime()
+    ): SensorTemperatureSnapshot {
+        if (!state.connected || sensorTemperatureConnection != VehicleBridge.connectionGeneration) {
+            return SensorTemperatureSnapshot(null, null, null)
+        }
+        val cabin = cabinTempC?.takeIf {
+            cabinTempObservedAtMs > 0L && nowMs >= cabinTempObservedAtMs &&
+                nowMs - cabinTempObservedAtMs <= SENSOR_TEMPERATURE_MAX_AGE_MS
+        }
+        val ambient = ambientTempC?.takeIf {
+            ambientTempObservedAtMs > 0L && nowMs >= ambientTempObservedAtMs &&
+                nowMs - ambientTempObservedAtMs <= SENSOR_TEMPERATURE_MAX_AGE_MS
+        }
+        var nextExpiry = Long.MAX_VALUE
+        if (cabin != null) nextExpiry = minOf(nextExpiry, cabinTempObservedAtMs + SENSOR_TEMPERATURE_MAX_AGE_MS)
+        if (ambient != null) nextExpiry = minOf(nextExpiry, ambientTempObservedAtMs + SENSOR_TEMPERATURE_MAX_AGE_MS)
+        return SensorTemperatureSnapshot(cabin, ambient, nextExpiry.takeUnless { it == Long.MAX_VALUE })
+    }
 
     /** 最近一次读取的点火状态（null 表示不可用）。 */
     @Volatile

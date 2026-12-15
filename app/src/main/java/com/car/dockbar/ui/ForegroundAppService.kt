@@ -3,6 +3,7 @@ package com.car.dockbar.ui
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
+import android.content.res.Configuration
 import android.graphics.Path
 import android.os.Handler
 import android.os.Looper
@@ -22,6 +23,7 @@ class ForegroundAppService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     private var pendingPkg: String? = null
     private val commitPending = Runnable { commitForeground() }
+    private val statusBarTemperatureOverlay by lazy { StatusBarTemperatureOverlay(this) }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -38,6 +40,7 @@ class ForegroundAppService : AccessibilityService() {
         }.getOrDefault(false)
         serviceInfo = info
         AccessibilityKeep.restore(this)
+        statusBarTemperatureOverlay.start()
         Logx.d(
             "前台应用检测：无障碍服务已连接，可读窗口=" +
                 "${info.canRetrieveWindowContent} 可回放手势=$gestures"
@@ -45,9 +48,15 @@ class ForegroundAppService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        statusBarTemperatureOverlay.stop()
         main.removeCallbacks(commitPending)
         if (instance === this) instance = null
         super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        statusBarTemperatureOverlay.updatePosition()
     }
 
     /** 将延伸区单击转发给下层应用；调用前需禁用本窗口的触摸接收，避免事件落回本窗口。 */
