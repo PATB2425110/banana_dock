@@ -10,45 +10,31 @@ import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 
 /**
- * 车控底层桥接（纯反射，编译期不依赖任何厂商 jar）。
+ * 车控底层桥接通过反射适配 ECarX 与 GlyCar，编译期不依赖厂商 jar。
  *
- * ## ⚠️ 最重要的经验：**只调用经过验证的 API**
- *
- * 2026-10-15 定位「启动约 1 秒 native SIGSEGV」时发现：
- * 第三方控件 `osn_fan_widget`（普通 App、无任何特殊权限）能正常控空调，
- * 它**只调用**以下接口：
- * ```
- * Car.create(Context)
- * ICar.getICarFunction()
- * ICarFunction.getFunctionValue(int, int)
- * ICarFunction.setFunctionValue(...)          // 写入
- * ICarFunction.registerFunctionValueWatcher(int[], IFunctionValueWatcher)
- * ICarFunction.unregisterFunctionValueWatcher(IFunctionValueWatcher)
- * ```
- * 历史记录中 Customize 调用曾伴随 native 崩溃，不能据此保证任何车型安全。
- * 浮点主动读取仅在用户明确选择日常温度通道或短时验证时启用，
- * 并先检查实际后端支持状态；写门禁、目标与真实观测保持分离。
- *
- * ## 接口签名（权威来源：oneOS_Dock.apk 的 SignalHelper2 反编译）
+ * ## ECarX 接口
  * ```
  * Car.create(Context) → ICar → getICarFunction() → ICarFunction
  * int     getFunctionValue(int functionId) / (int functionId, int areaId)
- * boolean setFunctionValue(int functionId, int value)          ★ 2 参第二参是 value，不是 zone
+ * boolean setFunctionValue(int functionId, int value)
  * boolean setFunctionValue(int functionId, int areaId, int value)
- * boolean registerFunctionValueWatcher(int[] functionIds, IFunctionValueWatcher)   // 运行时也精确兼容逐属性重载
+ * boolean registerFunctionValueWatcher(int[] functionIds, IFunctionValueWatcher)
  * boolean unregisterFunctionValueWatcher(IFunctionValueWatcher)
  * ```
- *
- * ## IFunctionValueWatcher 回调（必须按名精确分派）
+ * 两参数 `setFunctionValue` 的第二个参数是 value，不是 zone；监听器按方法名分派：
  * ```
  * onFunctionChanged(int id)
  * onFunctionValueChanged(int id, int area, int val)
- * onCustomizeFunctionValueChanged(int id, int area, float val)   // 依明确温度订阅接收
+ * onCustomizeFunctionValueChanged(int id, int area, float val)
  * onSupportedFunctionStatusChanged(int id, int area, FunctionStatus st)
  * onSupportedFunctionValueChanged(int id, int[] ints)
  * ```
  *
- * ## 哨兵值（HvacConstants）：0xfd=ERROR、0xfe=NONE、0xff=UNKNOWN
+ * 浮点 Customize 主动读取仅用于明确订阅的温度通道或短时验证；写入受门禁和功能开关约束。
+ * 系统应用权限不等于普通应用能力；厂商调用可能拒绝或触发 native 崩溃。
+ * 接口支持状态、写入接受与真实车况分别处理。
+ *
+ * 哨兵值（`HvacConstants`）：`0xfd`=ERROR、`0xfe`=NONE、`0xff`=UNKNOWN。
  */
 object VehicleBridge {
 
@@ -58,9 +44,7 @@ object VehicleBridge {
         GLYCAR("车控通道 B / 厂商属性接口")
     }
 
-    // ★ v3.13.6：车机 SDK 类名/路径**加密存储**（XOR+Base64）——
-    //   反编译看不到 `com.ecarx.xui.adaptapi.car.Car` 这类明文接口。
-    //   不能用 const val（会被编译期内联进调用点，等于没加密）。
+    // SDK 类名和路径以 XOR+Base64 存储，使用运行时解码的 val 避免编译期内联。
     private val CAR_CLASS_ECARX = Sec.dec(
         "OXiuAP4HWYM1iWqQH6VivTtnt0/rDRaSLNU8phf5", "car_class_ecarx"
     )
@@ -80,12 +64,7 @@ object VehicleBridge {
         "dWS6Xe8BVd4r1XOIE/xsqzE4pk36FkDfLMNzlQLqc7B0faJc", "ecarx_jar"
     )
 
-    /**
-     * ★ v1.4.75：GlyCar 类（com.geely.os.car.GlyCar）**不在** adaptapi.jar 里
-     * （真车日志实锤：「Didn't find class com.geely.os.car.GlyCar on path:
-     *   DexPathList[[zip file "/system/framework/ecarx.adaptapi.jar]…」）。
-     *   吉利 HAL 在这几个 jar 里，逐个试。
-     */
+    /** GlyCar 实现会依次尝试候选 jar。 */
     private val GLYCAR_JARS = arrayOf(
         "dWS6Xe8BVd4r1XOIE/xsqzE4pk36FkDfLMNzlQLqc7B0faJc",
         "dWS6Xe8BVd4r1XOIE/xsqzE4pk36FkDfLsZgyxzqcQ==",
@@ -124,21 +103,14 @@ object VehicleBridge {
     private var writeMethod: Method? = null
 
     /**
-     * ★ v3.13.15：**无 area 重载旁路**（来源《空调内外循环接口参考》文档）。
-     *
-     * 文档口径：适配层提供
-     *   `setFunctionValue(functionId, value)`      —— 写，不传 area
-     *   `getFunctionValue(functionId)`             —— 读，不传 area
-     * 原车接口内部用的 area 是 `Integer.MIN_VALUE`（= 我们现有的全局 zone 0x80000000）。
-     *
-     * ⚠ **只给内外循环用**：这两个句柄**独立于** readMethod/writeMethod，
-     *   不会改变任何其它通道（风量 / A/C / 座椅 / 风向 / 双温…）的调用形态。
-     *   探测不到时自动回落原有带 area 路径。
+     * 内外循环使用的无 area 读写重载，接口定义见《空调内外循环接口参考》。
+     * setFunctionValue(functionId, value) 和 getFunctionValue(functionId)
+     * 对应全局区 Int.MIN_VALUE。句柄与带 area 方法独立，缺失时使用带 area 路径。
      */
     private var readMethodNoArea: Method? = null
     private var writeMethodNoArea: Method? = null
 
-    /** ★ v1.4.70：GlyCar 实例（与 ECarX 并存，用于浮点属性 = 温度通道） */
+    /** GlyCar 实例与 ECarX 并存，用于浮点温度属性。 */
     @Volatile
     private var glyCarObj: Any? = null
     private var glyFloatRead: Method? = null
@@ -213,7 +185,7 @@ object VehicleBridge {
         // 与 osn_fan_widget 相同的加载顺序：先直接 Class.forName，失败再用 DexClassLoader
         runCatching { return Class.forName(name, false, ctx.classLoader) }
         runCatching { return Class.forName(name) }
-        // ★ v1.4.75：逐个 jar 尝试（GlyCar 不在 adaptapi.jar 里）
+        // 类路径未命中时逐个尝试候选 jar。
         for (jar in GLYCAR_JARS) {
             val c = runCatching {
                 val cl = dalvik.system.DexClassLoader(jar, ctx.cacheDir.absolutePath, null, ctx.classLoader)
@@ -271,7 +243,7 @@ object VehicleBridge {
             session = car
             readMethod = pickMethod(car.javaClass, Sec.m(Sec.M_GETINTPROPERTY), intArrayOf(2))
             writeMethod = pickMethod(car.javaClass, Sec.m(Sec.M_SETINTPROPERTY), intArrayOf(3))
-            // ★ v3.13.15：GlyCar 通道没有 setFunctionValue 重载 → 无 area 旁路不可用
+            // GlyCar 使用属性接口，此后端不提供无 area 的 setFunctionValue 重载。
             readMethodNoArea = null
             writeMethodNoArea = null
             bindWatcher(car, glyCar = true)
@@ -284,7 +256,7 @@ object VehicleBridge {
     }
 
     /**
-     * ★★ v1.4.70：通过 **GlyCar 浮点属性**写温度（系统空调实际走的路）。
+     * 通过 GlyCar 浮点属性写入目标温度（℃）。
      *
      * 形态来自 logcat 实锤：
      * ```
@@ -398,7 +370,7 @@ object VehicleBridge {
         writeMethod = pickMethod(c, Sec.m(Sec.M_SETFUNCTIONVALUE), intArrayOf(3))
             ?: pickMethod(c, Sec.m(Sec.M_SETINTPROPERTY), intArrayOf(3))
 
-        // ★ v3.13.15：**无 area 重载旁路**（文档口径）——只给内外循环用，不影响其它通道
+        // 独立查找内外循环的无 area 重载，不影响其它通道的带 area 调用。
         readMethodNoArea = c.methods.firstOrNull {
             it.name == Sec.m(Sec.M_GETFUNCTIONVALUE) && it.parameterTypes.size == 1
         }?.let(::invocationMethod) ?: pickMethod(c, Sec.m(Sec.M_GETFUNCTIONVALUE), intArrayOf(1))
@@ -532,7 +504,7 @@ object VehicleBridge {
     }
 
     // =====================================================================
-    // ★ v3.13.15：无 area 重载（文档口径）——**仅供内外循环使用**
+    // 无 area 重载，仅供内外循环使用
     // =====================================================================
 
     /** 该会话是否支持无 area 重载（文档口径）。false = 调用方应回落到带 area 路径 */
@@ -699,7 +671,7 @@ object VehicleBridge {
         val accepted = writeInt(functionId, zone, value)
         if (accepted) {
             verifyTimer.postDelayed({
-                // 在主线程定时回调、真实读取之前冻结版本；worker 读后不能重新取当前版本。
+                // 仅当本次写入对应的连接代际仍有效时回读，避免把重连后的值用于确认。
                 val receiver = HvacCommands.confirmations
                 val sample = receiver?.capture(functionId, zone)
                 HvacCommands.executor.execute {
@@ -903,38 +875,18 @@ object VehicleBridge {
     private var customizeReadMethod: Method? = null
 
     /**
-     * ★★ v1.4.68：**严格照抄系统空调的调用序列**写温度。
+     * 使用 Customize 浮点接口写入目标摄氏温度。
      *
-     * 权威依据（反编译 + 真车日志双重确认）：
+     * oneOS_Dock 的 `TempSignalClick.addLeftTemp` 使用浮点摄氏值读写 `HVAC_FUNC_TEMP`；
+     * CX11 真车日志（2026-10-20 20:29:29）记录系统空调查询为 active、本应用为 notavailable。
      *
-     * 1) 反编译 `oneOS_Dock` 的 `TempSignalClick.addLeftTemp`：
-     * ```java
-     * float cur = leftTempSignal.getValue();   // getCustomizeFunctionValue(0x10060100, 1)
-     * float max = maxTempSignal.getValue();    // 0x10060200
-     * if (cur >= max) return;                  // 到顶不写
-     * cur += 0.5f;                             // 摄氏步进 0.5
-     * leftTempSignal.setValue(cur);            // setCustomizeFunctionValue(0x10060100, 1, cur)
-     * ```
-     * 2) 真车 logcat（2026-10-20 20:29:29，系统空调 pid 3125 实际调用）：
-     * ```
-     * isFunctionSupported HVAC_FUNC_TEMP [0x10060100] zone ZONE_ROW_1_LEFT [0x1] status active
-     * setCustomizeFunctionValue HVAC_FUNC_TEMP [0x10060100] zone ZONE_ROW_1_LEFT [0x1] value 18.0
-     * getFunctionValue HVAC_FUNC_TEMP_MAX [0x10060200] zone ZONE_ALL [0x80000000] value 28.5
-     * getFunctionValue HVAC_FUNC_TEMP_MIN [0x10060300] zone ZONE_ALL [0x80000000] value 15.5
-     * setCustomizeFunctionValue: ... results:true
-     * getCustomizeFunctionValue HVAC_FUNC_TEMP [0x10060100] zone [0x1] results:19.5
-     * ```
+     * - 写方法为 `setCustomizeFunctionValue`。
+     * - value 为目标摄氏温度，不使用索引或复合编码。
+     * - zone：主驾 `0x1`（`ZONE_ROW_1_LEFT`）、副驾 `0x4`（`ZONE_ROW_1_RIGHT`）。
+     * - 上下限：MAX=`0x10060200` / MIN=`0x10060300`，zone 为全局 `0x80000000`。
      *
-     * 关键差异（我们之前全错）：
-     *  - 方法是 **`setCustomizeFunctionValue`**，不是 `setFunctionValue`
-     *  - value 是**目标温度 float（℃）**，不是索引、不是复合编码
-     *  - zone：主驾 `0x1`(ZONE_ROW_1_LEFT)、副驾 `0x4`(ZONE_ROW_1_RIGHT)
-     *  - 上下限：MAX=`0x10060200` / MIN=`0x10060300`，zone=全局 0x80000000
-     *
-     * ⚠ 权限现实：同一 (0x10060100, 0x1)，系统空调查到 **active**，
-     *   我们查到 **notavailable** → HAL 侧按调用者身份（平台签名/系统 uid）检查。
-     *   所以这里**可能直接被拒或触发厂商库崩溃**（1.4.47 时代的 SIGSEGV 疑似同源）。
-     *   因此默认关闭，由用户在主界面显式开启。
+     * 支持状态因应用而异；系统应用权限和写入接受都不证明本应用能力或真实车况。
+     * 此方法受写入门禁、Customize 写入开关和当前连接约束。
      */
     fun writeTempCustomize(functionId: Int, zone: Int, value: Float): Boolean {
         val generation = connectionGeneration
@@ -965,11 +917,7 @@ object VehicleBridge {
         }
     }
 
-    /**
-     * ★★ v1.4.68：读温度（float ℃）—— `getCustomizeFunctionValue(int, int)`。
-     * 系统空调就是这么读的（20:29:29 日志：results:19.5）。
-     * 相比 watcher 回调，这个是主动读，更适合「写完立刻验证」。
-     */
+    /** 通过 getCustomizeFunctionValue(int, int) 主动读取浮点摄氏温度，供温度采样与写后确认使用。 */
     fun readTempCustomize(functionId: Int, zone: Int): Float? {
         val connection = connectionGeneration
         val s = session ?: return null

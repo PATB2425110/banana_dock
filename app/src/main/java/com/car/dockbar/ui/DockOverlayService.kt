@@ -119,7 +119,7 @@ class DockOverlayService : Service() {
             for (listener in dockSelectionListeners) listener()
         }
 
-        /** ★ v1.4.71：当前是否因「打开时隐藏 Dock 名单」而隐藏（主界面状态栏用） */
+        /** 当前是否因「打开时隐藏 Dock 名单」而隐藏（主界面状态栏用） */
         @Volatile
         @JvmStatic
         var hiddenByApp: Boolean = false
@@ -176,7 +176,7 @@ class DockOverlayService : Service() {
     // --- 空调控制浮窗（点击温度 / 风速弹出，双温共用） ---
     private var hvacPop: HvacControlPopup? = null
 
-    // ★ v1.4.73：底部手势条（Dock 隐藏时挂载，用上滑手势临时唤出 Dock）
+    // 底部手势条：Dock 隐藏时挂载，用上滑手势临时唤出 Dock。
     private var gestureView: View? = null
     private var gestureAttached = false
     private var gestureDownX = 0f
@@ -296,7 +296,7 @@ class DockOverlayService : Service() {
         main.post { bindMedia(mi) }
     }
 
-    // 歌词窗口挂载或销毁后立即刷新，不再等待定时轮询。
+    // 歌词窗口状态变化时立即刷新 Dock 图标。
     private val lyricStateListener: (Boolean) -> Unit = { _ ->
         main.post { refreshLyricIcons() }
     }
@@ -385,7 +385,7 @@ class DockOverlayService : Service() {
             append("（").append(App.safeLevelDesc(Prefs.safeLevel(this@DockOverlayService))).append("）\n")
             append("后端: ").append(VehicleBridge.backend.label).append('\n')
             append("温度读通道: ").append(VehicleBridge.floatChannelName).append('\n')
-            // ★ v1.4.72：点火状态 + 空气质量（事件量通道）
+            // 点火状态和空气质量传感器通道。
             append("点火状态: ").append(VehicleController.ignitionLabel()).append('\n')
             append("空气质量(车内/车外): ").append(
                 SensorBridge.readAirQuality(true)?.let { "%.0f %s".format(it.first, it.second) } ?: "--"
@@ -417,7 +417,7 @@ class DockOverlayService : Service() {
             ACTION_SELECT_DOCK -> {
                 main.removeCallbacks(rehideOriginalDockOnHome)
                 val useOriginal = intent.getBooleanExtra(EXTRA_USE_ORIGINAL_DOCK, true)
-                // 补发已开始时保持 Binder 请求有序，不让旧的隐藏盖过手动恢复。
+                // 补发占用 Binder 请求期间排队处理手动选择，保持请求次序。
                 if (homeRehideRequest != null) queuedDockSelection = useOriginal
                 else selectDock(useOriginal, userInitiated = true)
                 return START_STICKY
@@ -759,9 +759,7 @@ class DockOverlayService : Service() {
         stateMachine = sm
         // 首次进来是 HIDDEN → 触发淡入
         sm.requestShowImmediate()
-        // ★ v1.4.71：按「打开时隐藏 Dock 的应用名单」决定显隐（需无障碍服务已在跑）
         attachForegroundTracking()
-        // ★ v1.4.73：若一启动就处于隐藏态（前台应用在隐藏名单里），先挂上手势条
         main.postDelayed({ if (stateMachine === sm && !attached) attachGestureStrip() }, 800)
     }
 
@@ -778,7 +776,6 @@ class DockOverlayService : Service() {
     /**
      * 按当前前台应用的 Dock 黑名单决定是否隐藏；不在黑名单的应用保持默认显示。
      * 前台包名为空或未取得（例如未开启无障碍）时，隐藏标志为 false，保持默认显示。
-     * 全局空闲自动隐藏已移除，这里没有对应的回退规则。
      */
     private fun applyKeepShownForForeground() {
         val pkg = ForegroundTracker.currentPackage
@@ -829,8 +826,7 @@ class DockOverlayService : Service() {
     }
 
     /**
-     * 纯色模式下，只有系统桌面在前台时把底色改成透明。
-     * 其它应用在前台、或还没识别到前台时，保持纯色。
+     * 纯色模式下，系统桌面在前台时底色透明；其他应用或前台未识别时保持纯色。
      */
     private fun syncSolidWithForeground() {
         if (Prefs.bgMode(this) != BgMode.SOLID) {
@@ -925,7 +921,7 @@ class DockOverlayService : Service() {
     }
 
     // =====================================================================
-    // ★ v1.4.73：底部上滑手势条
+    // 底部上滑手势条
     // =====================================================================
     //
     // 需求：Dock 被「打开时隐藏名单」里的应用藏起来后，
@@ -1099,7 +1095,7 @@ class DockOverlayService : Service() {
             airDirPop = it
         }
         // ★ toggle：开着就关（快速连点不会「出不来」）
-        // ★★ v1.4.67：被「点外面」关掉后的同一手势收尾不再重弹
+        // 点外关闭后抑制同一手势的收尾事件再次打开弹窗。
         if (pop.isShowing) pop.hide() else if (!DockPopupChrome.shouldSuppressShow()) pop.show(anchor)
         else Logx.d("风向弹窗：刚被点外面关掉，忽略本次点击")
         if (stateMachine?.state == DockState.HIDDEN) {
@@ -1108,7 +1104,7 @@ class DockOverlayService : Service() {
     }
 
     /**
-     * 打开「快捷应用」独立按钮（v1.4.20 起与车机设置并列）弹的 2×3 快捷应用面板。
+     * 点击快捷应用按钮打开 2×3 快捷应用面板，与车机设置按钮并列。
      * 位置贴着触发图标、点外面关闭、无 × 按钮（统一规范见 [DockPopupChrome]）。
      */
     private fun showAppDrawer(anchor: View? = null) {
@@ -1119,14 +1115,14 @@ class DockOverlayService : Service() {
                 appDrawerPop = it
             }
         // ★ toggle：开着就关（快速连点不会「出不来」）
-        // ★★ v1.4.67：被「点外面」关掉后的同一手势收尾不再重弹
+        // 点外关闭后抑制同一手势的收尾事件再次打开弹窗。
         if (pop.isShowing) pop.dismiss() else if (!DockPopupChrome.shouldSuppressShow()) pop.show(anchor)
         else Logx.d("快捷应用面板：刚被点外面关掉，忽略本次点击")
     }
 
     /**
-     * ★ v1.4.97 #10：长按 D05（快捷应用）→ 打开设置 App 的「选择快捷应用」界面。
-     * 走 Activity（悬浮窗里没法直接开设置页），带 FLAG_ACTIVITY_NEW_TASK。
+     * 长按快捷应用按钮打开设置页中的快捷应用选择界面。
+     * 设置页通过 Activity 启动，并携带 FLAG_ACTIVITY_NEW_TASK。
      */
     private fun openAppDrawerSettings() {
         Logx.d("D05 长按 → 打开设置并直接弹出「选择快捷应用」")
@@ -1140,9 +1136,8 @@ class DockOverlayService : Service() {
     }
 
     /**
-     * ★ v1.4.34：温度组合按钮中间值长按 → 温度弹窗。
-     * 主驾 / 副驾是两个不同布局（左栏温度档位 + 右栏功能），zone 变化时重建实例。
-     * 不再进系统空调页面。位置贴着触发图标、点外面关闭、无 × 按钮（统一规范）。
+     * 长按温度组合按钮的中间值打开温度弹窗；主驾和副驾使用独立布局，zone 变化时重建实例。
+     * 弹窗锚定触发图标，点外关闭且不显示关闭按钮。
      */
     private fun showAirQualityPopup(anchor: View? = null, isDriver: Boolean = true) {
         pauseAutoHide()
@@ -1157,8 +1152,7 @@ class DockOverlayService : Service() {
             airQualityPop = it
         }
         // ★ toggle：开着就关（快速连点不会「出不来」）
-        // ★★ v1.4.67：被「点外面」关掉后的同一手势收尾不再重弹
-        //   （否则 = 点图标 → 弹窗 outside 关闭 → 同一手势 up 又把它弹回来 → 关不掉）
+        // 点外关闭后抑制同一手势的收尾事件再次打开弹窗。
         if (pop.isShowing) {
             pop.hide()
             Logx.d("温度弹窗：再次点击 → 关闭")
@@ -1172,10 +1166,6 @@ class DockOverlayService : Service() {
         }
     }
 
-    /**
-     * ★ v1.4.34：座椅按钮单击 → 座椅弹窗（主驾通风/加热档位，激活蓝色）。
-     * 不再进座椅设置 App。位置贴着触发图标、点外面关闭、无 × 按钮（统一规范）。
-     */
     private fun showVolumePopup(anchor: View? = null) {
         pauseAutoHide()
         val pop = volumePop ?: VolumePopup(this).also {
@@ -1189,6 +1179,10 @@ class DockOverlayService : Service() {
         }
     }
 
+    /**
+     * 单击座椅按钮打开座椅弹窗，显示主驾通风和加热档位。
+     * 弹窗锚定触发图标，点外关闭且不显示关闭按钮。
+     */
     private fun showSeatPopup(anchor: View? = null) {
         pauseAutoHide()
         val pop = seatPopup ?: SeatPopup(this).also {
@@ -1196,7 +1190,7 @@ class DockOverlayService : Service() {
             seatPopup = it
         }
         // ★ toggle：开着就关（快速连点不会「出不来」）
-        // ★★ v1.4.67：被「点外面」关掉后的同一手势收尾不再重弹
+        // 点外关闭后抑制同一手势的收尾事件再次打开弹窗。
         if (pop.isShowing) pop.hide() else if (!DockPopupChrome.shouldSuppressShow()) pop.show(anchor)
         else Logx.d("座椅弹窗：刚被点外面关掉，忽略本次点击")
         if (stateMachine?.state == DockState.HIDDEN) {
@@ -1249,7 +1243,7 @@ class DockOverlayService : Service() {
 
     /** 当前实际生效的底色（渐变时取平均色），供反色采样使用 */
     private fun effectiveBgColor(ctx: Context): Int {
-        // ★ v3.13.1：纯色模式直接用纯色底做反色采样
+        // 纯色模式直接使用纯色底进行反色采样。
         if (Prefs.bgMode(ctx) == BgMode.SOLID) {
             return if (onSystemHome()) 0 else Prefs.solidBgColor(ctx)
         }

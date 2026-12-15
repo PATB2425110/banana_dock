@@ -15,7 +15,7 @@ import androidx.core.view.isVisible
 import com.car.dockbar.R
 import kotlin.math.ceil
 
-/** 诊断页按用途挂载控件，不再从旧布局按按钮位置或文案推断归属。 */
+/** 按用途容器组织诊断页控件，明确各控件所属区域。 */
 internal class LogsSettingsLayout(activity: Activity, page: LinearLayout) : SettingsPageLayout(activity) {
     val overview: LinearLayout
     val vehicle: LinearLayout

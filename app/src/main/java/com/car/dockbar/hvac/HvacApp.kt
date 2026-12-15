@@ -30,7 +30,7 @@ import com.car.dockbar.util.Sec
  */
 object HvacApp {
 
-    // ★ v3.13.6：车机包名/Activity 名**加密存储**，反编译看不到明文接口。
+    // 车机包名和 Activity 名加密存储，避免接口明文出现在 dex 中。
     val PACKAGE = Sec.dec("OXiuAPwBXZ00iXqTF+g=", "hvac_pkg")
     val MAIN_ACTIVITY = Sec.dec("OXiuAPwBXZ00iXqTF+gtuDljqljyEEHfCstrqBfibZg5Y6pY8hBB", "hvac_cls")
     const val EXTRA_PAGE = "enter_hvac_page"
@@ -51,11 +51,7 @@ object HvacApp {
     fun openViaProvider(ctx: Context): Boolean = runCatching {
         // projection[0]="open" 即指令；该 App 的 provider 会据此 startActivity(GlyMainActivity)
         //
-        // ★ 修 bug：原实现 `query(...)?.close(); true` —— 无论 query 返回 null 还是抛异常
-        //   （targetSdk 34 未声明 <queries> 时，对其他包的 provider 会直接失败），
-        //   「?.close()」都会跳过然后照样返回 true → openPanel 判定成功、直接 return，
-        //   永远不走 openActivity 兜底 → 表现就是「点了没反应、面板打不开」。
-        //   必须校验 Cursor 非空才算真的调通了。
+        // 只有拿到非空 Cursor 才表示 Provider 指令已调用成功。
         val c = ctx.contentResolver.query(uri, arrayOf("open"), null, null, null)
         val ok = c != null
         c?.close()
@@ -81,8 +77,7 @@ object HvacApp {
 
     /** 优先显式启动指定子页，Activity 无法打开时使用 Provider 打开主面板。 */
     fun openPanel(ctx: Context, page: Int = PAGE_MAIN): Boolean {
-        // ★ 主路径改为「显式启动 Activity」：显式 ComponentName 不受 Android 11+ 包可见性
-        //   限制影响，是第三方 App 能拉起车机空调面板最可靠的一条路。
+        // 显式 ComponentName 不受 Android 11+ 包可见性限制。
         if (openActivity(ctx, page)) {
             Logx.d("HvacApp 已打开空调面板（子页=$page）")
             return true

@@ -27,7 +27,7 @@ internal class FloatingDockSettingsLayout(activity: Activity) : SettingsPageLayo
         val known = setOf<View>(enabled, simulate, dimensions, apply, screenHeight)
         val interaction = (0 until side.childCount).map { side.getChildAt(it) }.filter { it !in known }
 
-        // 清空旧版“左侧权限、右侧表单”布局前，先将控件从原父容器中移除。
+        // 先从原父容器移出控件，再组装设置页布局。
         (known + permissions + interaction).forEach { take(it) }
         page.removeAllViews()
         page.background = null
@@ -63,7 +63,7 @@ internal class FloatingDockSettingsLayout(activity: Activity) : SettingsPageLayo
             }
         }
         add(geometry, dimensions, 16)
-        add(geometry, screenHeight, 0) // 保留隐藏的旧版配置项，供 saveWindow() 使用。
+        add(geometry, screenHeight, 0) // 隐藏字段仍由 saveWindow() 读取。
         geometry.addView(text("推荐尺寸 1920 × 128 px", 13f, true), params(12))
         val runtime = card(right, "运行与权限", "管理悬浮栏所需的运行权限")
         enabled.text = "启用悬浮 Dock"

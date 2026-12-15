@@ -167,8 +167,7 @@ internal class LyricsSettingsPage(activity: MainActivity, root: LinearLayout) :
         // ── [S15] 歌词字号 ─────────────────────────
         addSeekRow(
             root, "歌词字号",
-            // ★ 修正：滑块 progress 与真实字号之间差 14（format/onChange 都做 +14），
-            //   旧代码传的是原始值 → 打开设置页标签显示「36 sp」而实际生效 22 sp。
+            // 滑块范围 0–26 对应字号 14–40sp，读取减 14，显示和保存加 14。
             (Prefs.lyricTextSize(activity) - 14).coerceIn(0, 26), 26,
             { "${it + 14} sp" }, reloadDock = false,
             onChange = { Prefs.setLyricTextSize(activity, it + 14) },

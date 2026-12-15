@@ -1,7 +1,7 @@
 package com.car.dockbar.util
 
 /**
- * ★ v3.13.6：字符串加密工具。
+ * 字符串加密工具。
  *
  * 背景：R8 混淆能改类名/方法名，但**字符串常量是明文**——
  *  反编译后一眼就能看到日志上传接口地址、车机 SDK 类名（`com.ecarx.xui.adaptapi.car.Car`）、
@@ -12,7 +12,7 @@ package com.car.dockbar.util
  * 密钥只有一份且分散在数组里，配合混淆后逆向成本显著提高。
  *
  * ⚠ 重要：**不能**改 `const val`（编译期常量会被内联进调用点，等于没加密）。
- *    所以敏感字符串一律改成 `@JvmStatic val`（运行时读取）或 `fun s(): String`。
+ *    敏感字符串使用 `@JvmStatic val` 或 `fun s(): String`，在运行时解码。
  */
 object Sec {
 

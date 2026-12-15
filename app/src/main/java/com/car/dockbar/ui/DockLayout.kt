@@ -32,11 +32,10 @@ internal class DockBarPalette(val darkIcons: Boolean, val accent: Int) {
 /**
  * Dock 栏根容器。
  *
- * ★ v3.13.8 布局模型（用户指定规格）：**固定项 + 唯一弹性项**。
+ * 布局采用**固定项 + 唯一弹性项**：
  *  - 固定项：1 槽 98px、3 槽温度组合 290px、风速组合 176px —— 恒定不伸缩；
  *  - 弹性项（音乐卡）：宽度 = 总宽 - 全部固定项，钳到 295~500px。
- * 条目宽度由 [Lp.fixedWidthPx] / [Lp.flexMinPx]+[Lp.flexMaxPx] 决定，
- * [Lp.span] 退化为纯元数据（设置页与配置迁移还在读）。
+ * 条目宽度由 [Lp.fixedWidthPx] / [Lp.flexMinPx]+[Lp.flexMaxPx] 决定；[Lp.span] 是元数据。
  *
  * 同时它自己绘制：
  *  - 圆角半透明底色（透明度 / 颜色 / 圆角都可在配置页实时调）
@@ -48,7 +47,7 @@ class DockLayout @JvmOverloads constructor(
 ) : ViewGroup(context, attrs) {
 
     /**
-     * ★ v3.13.8 布局模型：**固定项 + 唯一弹性项（音乐卡）**。
+     * 布局采用**固定项 + 唯一弹性项（音乐卡）**。
      *
      * @param fixedWidthPx >0 = 该条目锁死固定宽度（px）。
      *   1 槽项 98、3 槽温度组合 290、风速组合 176 —— 这些宽度**不随音乐卡伸缩**。
@@ -56,7 +55,7 @@ class DockLayout @JvmOverloads constructor(
      *   再钳到 [flexMinPx, flexMaxPx]。当前只有音乐卡用（295~500px）。
      *   音乐卡钳到上限后多出的空间、或保住下限后缺的空间，
      *   由各固定项**等比**分摊/让出（主场景 1920 宽时恰好 =0，固定项纹丝不动）。
-     * @param span 不再参与宽度计算，仅作元数据保留（设置页/迁移逻辑还在读它）。
+     * @param span 不参与宽度计算，作为设置页和配置迁移读取的元数据保留。
      */
     class Lp(
         var span: Int,
@@ -67,13 +66,9 @@ class DockLayout @JvmOverloads constructor(
     ) : ViewGroup.LayoutParams(0, 0)
 
     /**
-     * ★ v3.13.0：磨砂玻璃样式**已整体移除**。
-     *
-     * 用户要求：「取消这个模糊玻璃，改成纯白/纯黑，浓度调节变成透明度调节」。
-     * 玻璃底色 / 磨砂纹理 / sheen 高光 / 内阴影 / 顶部高光弧全部删除，
-     * 底色只剩两种形态：
-     *  - 纯色（[bgColor]）：白天纯白、夜间纯黑，不透明度由「底色透明度」滑杆控制
-     *  - 渐变（[bgColors]）：整条高度连续爬升，**顶部最透 → 底部最浓**
+     * Dock 底色支持两种形态：
+     *  - 纯色（[bgColor]）：颜色和透明度由设置项控制。
+     *  - 渐变（[bgColors]）：整条高度连续变化，顶部最透、底部最浓。
      */
     var bgColor: Int = 0x59000000
         set(v) { field = v; invalidate() }
@@ -82,8 +77,7 @@ class DockLayout @JvmOverloads constructor(
      * 渐变底色（>= 2 个 ARGB，按顺序插值）。
      * null = 不用渐变，退回纯色 [bgColor]。
      *
-     * ★ v3.13.0：色标由 util/GradientSpec 生成 —— **整条高度连续爬升**，
-     *   顶部最透 → 底部最浓（不再有 v3.12.0 的底部 30% 平段）。
+     * 色标由 util/GradientSpec 生成，整条高度连续变化，顶部最透、底部最浓。
      */
     var bgColors: IntArray? = null
         set(v) { field = v; rebuildShader() }
@@ -174,10 +168,7 @@ class DockLayout @JvmOverloads constructor(
         val w = width.toFloat()
         val h = height.toFloat()
 
-        // ★ v3.13.0：渐变改为**整条高度连续爬升**（顶部最透 → 底部最浓）。
-        //   v3.12.0 是「顶部 70% 平段 + 底部 30% 爬升」，
-        //   用户反馈「而不是只变底部的浓度」→ 现在上下整条都在变。
-        //   具体的 alpha 曲线见 util/GradientSpec.kt（设置页预览复用同一份实现）。
+        // 渐变 alpha 曲线见 util/GradientSpec.kt，设置页预览复用同一实现。
         val vertical = gradientAngle == 0 || gradientAngle == 1
         val expColors: IntArray
         val positions: FloatArray?
@@ -224,9 +215,7 @@ class DockLayout @JvmOverloads constructor(
      * 反色切换后刷新所有子控件颜色（图标着色、数值文字、音乐卡文字）和分隔线颜色。
      * @param palette 调色板来自运行窗口或当前离屏样例。
      *
-     * ★ v3.3：改成**递归**遍历。原来只处理直接子 View，
-     *   而温度/风速组合按钮（「− 值 +」）是把 DockIconView 装在一个 LinearLayout 里
-     *   再加进来的 → 里面的 ± 图标永远刷不到，白天模式下还是白色 → 看不见。
+     * 递归遍历子控件，以更新嵌套在温度和风速组合按钮中的图标颜色。
      */
     internal fun applyPalette(palette: DockBarPalette) {
         separatorColor = palette.separator
@@ -304,13 +293,8 @@ class DockLayout @JvmOverloads constructor(
             rights = IntArray(childCount)
         }
 
-        // ★ v3.13.8：**固定项 + 唯一弹性项**布局模型（用户指定规格）：
-        //   固定项 = 1 槽 98px / 3 槽组合 290px / D08 250px，宽度恒定不随音乐卡变；
-        //   音乐卡 = 总宽 - 全部固定项，钳到 295~500px。
-        //   主场景（1920 宽 / 默认 12 条目）：剩余 = 306px 落在区间内，
-        //   固定项 scale=1 纹丝不动。
-        //   音乐卡顶到 500（删了条目）多出的空间、或保住 295（加了条目）缺的
-        //   空间，由各固定项**等比**放大/让出，总宽恒等于 w、不留空。
+        // 固定项按固定宽度布局，音乐卡宽度限制在 295~500px。
+        // 音乐卡超出弹性区间时，固定项按比例分配剩余宽度或补足缺口。
         var fixedTotal = 0
         var flexIdx = -1
         var flexMin = 0
@@ -391,7 +375,7 @@ class DockLayout @JvmOverloads constructor(
             if (cr > 0f) canvas.drawRoundRect(rect, cr, cr, bgPaint)
             else canvas.drawRect(rect, bgPaint)
         }
-        // ② 分隔线：★ 每两个相邻条目之间都画（不再按 separatorBefore 分组边界）
+        // ② 分隔线：在每两个相邻可见条目之间绘制。
         if (!showSeparators) return
         sepPaint.color = separatorColor
         val inset = height * separatorInsetRatio

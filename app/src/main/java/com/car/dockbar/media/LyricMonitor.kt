@@ -53,12 +53,7 @@ object LyricMonitor {
         fun onProgress(posMs: Long, durMs: Long, playing: Boolean, src: String?)
     }
 
-    /**
-     * 常见车机/播放器广播，用户可在设置里追加。
-     *
-     * ★ v3.13.6：action 名**加密存储**（XOR+Base64），
-     *   反编译看不到「本 App 在监听哪些车机广播」这张接口清单。
-     */
+    /** 常见车机／播放器广播，支持用户追加；默认 action 以 XOR+Base64 存储并在运行时解码。 */
     val DEFAULT_ACTIONS = arrayOf(
         "OXiuAPoKXIMiznbLG/5wsDk5rkvvBVuZLMl1gBI=",
         "OXiuAPoKXIMiznbLG/5wsDk5s0L6HUuFLNN3hh7qbb4/cw==",

@@ -50,7 +50,7 @@ class ForegroundAppService : AccessibilityService() {
         super.onDestroy()
     }
 
-    /** 把延伸区上的单击交回下面的应用。窗口要先改成不接收触摸，否则这一下还会打在自己身上。 */
+    /** 将延伸区单击转发给下层应用；调用前需禁用本窗口的触摸接收，避免事件落回本窗口。 */
     fun tap(x: Float, y: Float): Boolean {
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0, 50)

@@ -107,14 +107,13 @@ class IconsSettingsPage(activity: MainActivity, root: LinearLayout) :
             separateValue = true
         )
         root.getChildAt(root.childCount - 1).id = R.id.settingsFadeDurationRow
-        // --- ★ v1.4.82：AUTO 风道档位（这台车有 5 档 AUTO 风道） ---
-        // ── [S05] AUTO 风道档位 ────────────────────
+        // --- AUTO 风道档位（本车有 5 档） ---
         addSeekRow(
             root, "当前档位",
             Prefs.fanAutoLevel(this), 5,
             { "%d 档".format(it) },
             onChange = {
-                // ★ v1.4.84：滑条必须**直接写车机**（之前只存本地 Pref → 车机没反应）
+                // 档位变更直接写入车机。
                 com.car.dockbar.vehicle.VehicleController.setFanAutoLevel(this, it)
             },
             separateValue = true
@@ -408,11 +407,7 @@ class IconsSettingsPage(activity: MainActivity, root: LinearLayout) :
                 refreshAppDrawerSelectionLabel()
                 Logx.d("快捷应用面板已更新：${selected.size} 个应用")
             }
-            // ★ v1.5.8：不再套 applyDockSafe() —— 它会在窗口底部垫 132dp 空白给 Dock 让位，
-            //   窗口缩到 0.7 倍后这块空白占了近 1/3。窗口现在屏幕居中、高 434dp，
-            //   底边远在 Dock 上方，不需要让位。
             .show()
-            // ★ v1.5.6：窗口缩小到 0.7 倍 —— 原来 0.94×620dp 时「保存/取消」被顶到屏幕最下面，点不到
             .window?.setLayout((resources.displayMetrics.widthPixels * 0.7f).toInt(), dp(434))
     }
 

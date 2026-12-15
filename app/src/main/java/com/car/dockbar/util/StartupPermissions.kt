@@ -230,7 +230,7 @@ object StartupPermissions {
         }
 
         private fun grantAccessibility() {
-            // 写名单之前必须从同一 Android 用户重新读取，不能用启动时的旧快照覆盖其它服务。
+            // 读取当前 Android 用户的名单并在其基础上合并，避免覆盖其他服务。
             val current = command("读取无障碍名单", "settings --user $user get secure enabled_accessibility_services")
                 ?: return
             if (!current.ok) return

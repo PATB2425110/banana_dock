@@ -186,10 +186,7 @@ class AppDrawerPopup(
         }
     }
 
-    /**
-     * 松手：**两个槽对调**并保存。
-     * 只动 from / to 这两个位置，其它槽原样不动（不再整体移位）。
-     */
+    /** 松手时仅交换起点与落点槽位并保存，其他槽位保持不变。 */
     private fun finishDrag() {
         val from = dragFrom
         val to = dragTo

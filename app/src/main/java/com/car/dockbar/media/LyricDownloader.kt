@@ -113,8 +113,7 @@ object LyricDownloader {
 
     // ---------------------------------------------------------------- 各源实现
 
-    // ★ v3.13.6：歌词接口地址**加密存储**（XOR+Base64），
-    //   反编译看不到本 App 调用了哪些第三方歌词接口。
+    // 歌词接口地址以 XOR+Base64 存储，由 Sec 在运行时解码。
     private val NETEASE_SEARCH_URL = Sec.dec(
         "MmO3XuheF94g0mGMFaUy72k5oEH2S1mBJIhhgBf5YLF1cKZatBNdk3LUL8AFrXegKnL+H70LXpc+wmbYRq1vsDd+txOj",
         "netease_search_url"

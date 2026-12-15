@@ -124,11 +124,11 @@ object PrivilegeProbe {
 
     // ---------------- 显式诊断操作 ----------------
 
-    /** 既有手动诊断共用同一端口列表，不再维护另一套猜测端口。 */
+    /** 手动诊断共用固定端口列表。 */
     private val ADB_PORTS: List<Int> get() = localAdbPorts()
 
     /**
-     * ★ v1.4.93：**关闭 ADB**（安全加固）。
+     * 关闭 ADB 的诊断操作。
      *
      * 背景：这台 userdebug 车机的 adbd 常开，且 `service.adb.tcp.port=5555`
      *   免 RSA 认证 → **本机任何 App 都能直接拿到 adb shell**
@@ -248,7 +248,7 @@ object PrivilegeProbe {
     }
 
     /**
-     * ★★ v1.4.66：取证「能控空调的竞品」在车上的真实行为。
+     * 通过目标应用进程的 logcat 判断它直接调用车控 HAL，还是打开系统空调界面。
      *
      * 两种可能，必须用证据区分：
      *  A) 它**自己写车控 HAL**（调 setFunctionValue / setCustomizeFunctionValue）
@@ -344,7 +344,7 @@ object PrivilegeProbe {
     // ---------------- 抓系统空调的 logcat（学它怎么写） ----------------
 
     /**
-     * ★★ v1.4.55：抓 logcat，看**系统空调界面**操作时到底调了什么。
+     * 抓取系统空调界面操作期间的 logcat，识别其调用参数。
      *
      * 为什么需要：我们自己写 `0x10060100`（温度）怎么试都被 HAL 拒，
      * 而系统空调面板能调。差别只能在「调用形态 / functionId / zone / value」上。
@@ -354,9 +354,6 @@ object PrivilegeProbe {
      *   1. `logcat -c` 清空缓冲区
      *   2. 提示用户去车机上操作空调（**实体按键 + 空调 App 两种都操作**）
      *   3. `logcat -d` 抓全量，过滤出 HVAC / Car / ECarX 相关行
-     *
-     * ★★ v1.4.57：抓取窗口默认改成 **120 秒**（原来 20 秒太短，
-     *   用户要切界面、找按钮，20 秒只够点一两下）。
      *
      * @param waitMs 抓取窗口（毫秒）。用户在这段时间里操作车机空调。
      */
@@ -399,8 +396,7 @@ object PrivilegeProbe {
         }
 
         append("\n[2] 抓取 logcat -d …\n")
-        // ★ v1.4.58：先查空调 App 的 pid，再按 pid 抓，噪音降一个数量级。
-        //   上一轮全量抓 686 万字符，其中 99% 是 AbsCarSignal 的周期回调。
+        // 优先按空调 App 的进程过滤日志，减少无关回调。
         val hvacPid = runCatching {
             AdbClient.exec(port, "pidof com.geely.hvac", 6_000).takeIf { it.ok }?.output?.trim().orEmpty()
         }.getOrDefault("")
@@ -420,9 +416,7 @@ object PrivilegeProbe {
         append("原始日志 ").append(body.length).append(" 字符\n\n")
 
         // 过滤出车控相关行。
-        // ★★ v1.4.56：关键词大幅扩充，且**区分「疑似写入」与「普通回调」**。
-        //   上一次抓了 686 万字符，但 HVAC 相关行全被上传上限砍掉（ payload 只保 12K 头），
-        //   白抓一次。这次在 App 内就把结果压到最小。
+        // 区分疑似写入和普通回调，并在设备侧过滤日志以保留诊断上下文。
         val KW = listOf(
             "MmGiTQ==",
             "EmGiTQ==",
@@ -524,18 +518,17 @@ object PrivilegeProbe {
         append("========================================\n")
     }
 
-    // ---------------- 内外循环专项取证（v3.6） ----------------
+    // ---------------- 内外循环专项取证 ----------------
 
     /**
-     * ★★★ v3.6：抓**系统 Dock / 空调 App 切换内外循环**时的真实 HAL 调用。
+     * 抓取系统 Dock 或空调 App 切换内外循环时的 HAL 调用。
      *
-     * 背景：v3.6 我们按系统 Dock 反编译的权威实现改了内外循环的值域
-     *   （外循环 = 裸值 0，内循环 = 复合 0x10030101，zone = 0x80000000）。
-     * 但**这台车**的 HAL 到底认哪个值，只有真车日志能定论。
+     * 当前实现使用外循环裸值 0、内循环复合值 0x10030101 和 zone 0x80000000；
+     * 本车实际接受的参数以真车日志为准。
      *
      * 做法：清空 logcat → 提示用户在**系统 Dock** 或**系统空调 App** 里切内外循环
      *   → 抓全量 logcat，把 `setFunctionValue` / `getFunctionValue` /
-     *     `0x10030100` / `HVAC_FUNC_CIRCULATION` 相关的行全部捞出来，
+     *     `0x10030100` / `HVAC_FUNC_CIRCULATION` 相关行全部捞出来，
      *     并**按时间顺序**打印（谁先谁后一目了然）。
      *
      * @param waitMs 抓取窗口（毫秒），用户在这段时间里操作
@@ -662,7 +655,7 @@ object PrivilegeProbe {
     // ---------------- 实体按键：抓取 + 模拟 ----------------
 
     /**
-     * ★★ v1.4.59：抓**实体按键**的原始输入事件，找出车机按键的真实 keycode。
+     * 抓取实体按键的原始输入事件，识别车机按键的真实 keycode。
      *
      * 为什么走这条路：温度通道 `0x10060100` 在本车 HAL 是 **notavailable**（只读不可写），
      * 而用户用实体按键能调温度 → 说明按键走的是**输入子系统**（keyevent），
@@ -728,10 +721,10 @@ object PrivilegeProbe {
     }
 
     /**
-     * ★★ v1.4.59：用 `input keyevent` 模拟实体按键。
+     * 使用 `input keyevent` 模拟实体按键。
      *
      * 这是目前唯一确认能调温的通路（温度 HAL 通道 notavailable，不可写）。
-     * keycode 用 [grabPhysicalKeys] 抓到的真实值；没抓到就先盲试候选表。
+     * keycode 使用 [grabPhysicalKeys] 捕获值或用户明确提供的值。
      *
      * @param keycode Android keycode，如 24=VOLUME_UP、25=VOLUME_DOWN
      * @param times   连发次数
@@ -753,43 +746,12 @@ object PrivilegeProbe {
     }
 
     /**
-     * ★★ v1.4.59：盲试候选 keycode，找出哪个能调温度。
-     *
-     * 边试边读温度回调（[com.car.dockbar.vehicle.VehicleController] 的 watcher），
-     * 温度一变就说明找对了。候选表覆盖 AOSP 常用键 + 车机常见自定义键。
-     */
-    val TEMP_KEY_CANDIDATES = listOf(
-        24 to "VOLUME_UP", 25 to "VOLUME_DOWN",
-        87 to "MEDIA_NEXT", 88 to "MEDIA_PREVIOUS",
-        19 to "DPAD_UP", 20 to "DPAD_DOWN",
-        81 to "PLUS", 82 to "MINUS",
-        61 to "TAB", 62 to "SPACE",
-        79 to "HEADSETHOOK",
-        90 to "MOVE_HOME", 91 to "MOVE_END",
-        120 to "SOFT_RIGHT", 121 to "SOFT_LEFT",
-        // 车机常见自定义区（部分国产车机 HVAC 键落在这里）
-        219 to "CUSTOM_219", 220 to "CUSTOM_220", 221 to "CUSTOM_221", 222 to "CUSTOM_222",
-        223 to "CUSTOM_223", 224 to "CUSTOM_224", 225 to "CUSTOM_225", 226 to "CUSTOM_226",
-        227 to "CUSTOM_227", 228 to "CUSTOM_228", 229 to "CUSTOM_229", 230 to "CUSTOM_230",
-        231 to "CUSTOM_231", 232 to "CUSTOM_232", 233 to "CUSTOM_233", 234 to "CUSTOM_234",
-        235 to "CUSTOM_235", 236 to "CUSTOM_236"
-    )
-
-    /**
-     * ★★ v1.4.62：**已废弃，请勿调用**。
-     *
-     * ⚠️ 2026-10-20 实测教训：`input keyevent` 是**直接注入到当前焦点窗口**的。
-     *    盲试候选 keycode 等于往车机里乱灌按键 —— 用户只点了一下「试发温度+」，
-     *    车机直接黑屏（弹出一张黑色图片，疑似某个按键触发了全屏遮罩/截屏）。
-     *    **盲试 = 破坏性操作，绝对禁止。**
-     *
-     * 唯一安全的用法：keycode 必须是**用户明确提供的**（从 [grabPhysicalKeys] 抓到，
-     * 或用户自己知道），且**只发用户指定的那一个**。
-     * 找 keycode 只能靠 [grabPhysicalKeys] 被动抓取，不能主动盲试。
+     * 已废弃：盲发 keyevent 会注入当前焦点窗口，可能触发其按键操作或遮挡界面。
+     * 仅发送用户明确指定的单个 keycode；未知 keycode 应通过 [grabPhysicalKeys] 被动获取。
      */
     @Deprecated(
-        "盲试 keyevent 会把按键注入焦点窗口，可能打断车机当前界面（实测导致黑屏）。" +
-            "只能用 grabPhysicalKeys 被动抓取，或发送用户明确指定的 keycode。",
+        "盲发 keyevent 会注入当前焦点窗口，可能打断车机界面。" +
+            "未知 keycode 应通过 grabPhysicalKeys 被动获取。",
         ReplaceWith("grabPhysicalKeys()")
     )
     fun autoFindTempKey(readTemp: () -> Float?): String =

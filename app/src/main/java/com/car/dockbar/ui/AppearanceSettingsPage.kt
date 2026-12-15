@@ -134,7 +134,7 @@ class AppearanceSettingsPage(activity: MainActivity, root: LinearLayout) :
             separateValue = true
         )
         nightTransparencyRow.id = R.id.settingsNightTransparencyRow
-        // ★ v3.13.16：按当前形态显隐相关控件（滑杆/预览条只属于纯色与渐变）
+        // 背景形态决定相关控件的显隐，颜色滑杆和预览条仅用于纯色与渐变。
         bgColorControlRows = listOf(dayTransparencyRow, nightTransparencyRow)
         refreshBgModeControls(Prefs.bgMode(this))
         refreshGradientPreview()

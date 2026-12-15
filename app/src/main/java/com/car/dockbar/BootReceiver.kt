@@ -31,10 +31,7 @@ class BootReceiver : BroadcastReceiver() {
                     )
                 }.onFailure { Logx.e("BootReceiver 启动 Dock 失败", it) }
             }
-            // ★ 修正：此前只判断 lyricEnabled，导致配置页的「开机自启歌词悬浮窗」
-            //   （Prefs.lyricBoot）开关是死配置、点了没反应。
-            //   语义：上次开着歌词窗（lyricEnabled）或用户显式要求开机自启（lyricBoot）→ 拉起。
-            //   安全等级 >= 2 时不拉起（连续崩溃后的自动降级）。
+            // 上次启用歌词窗或显式设置开机自启时启动；安全等级达到 2 时不启动。
             val lyricWanted = (Prefs.lyricEnabled(context) || Prefs.lyricBoot(context)) &&
                     Prefs.safeLevel(context) < 2
             if (lyricWanted) {

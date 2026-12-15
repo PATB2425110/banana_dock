@@ -25,10 +25,8 @@ import com.car.dockbar.vehicle.SensorBridge
  * **native SIGSEGV（signal 11, si_code=2 SEGV_ACCERR，fault addr 低位恒为 0xbc0）**，
  * 且崩溃点不在我们的 Java 调用栈上 —— 更像是 adaptapi 内部的后台线程崩了。
  *
- * 由于 native 崩溃会直接干掉整个进程，**唯一可靠的办法是把车控隔离开**：
- * 车控进程崩了，Dock 进程照样活着，用户不再闪退；
- * 同时主进程能通过 [android.content.ServiceConnection.onServiceDisconnected]
- * 感知到「车控进程崩了」并把这件事上传上来。
+ * 车控进程发生 native 崩溃时，Dock 主进程保持运行，并通过 [android.content.ServiceConnection.onServiceDisconnected]
+ * 感知车控进程断开并记录诊断信息。
  *
  * ## 职责
  *  - 持有 [VehicleController]（在本进程内是独立的单例实例）
@@ -224,7 +222,7 @@ class VehicleControlService : Service() {
             append("===== 车控诊断（:car 独立进程）=====\n")
             append("后端: ").append(VehicleBridge.backend.label).append('\n')
             append("温度读通道: ").append(VehicleBridge.floatChannelName).append('\n')
-            // ★ v1.4.72：点火状态 + 空气质量（事件量通道）
+            // 点火状态和空气质量传感器通道。
             append("点火状态: ").append(VehicleController.ignitionLabel()).append('\n')
             append("空气质量(车内/车外): ").append(
                 SensorBridge.readAirQuality(true)?.let { "%.0f %s".format(it.first, it.second) } ?: "--"

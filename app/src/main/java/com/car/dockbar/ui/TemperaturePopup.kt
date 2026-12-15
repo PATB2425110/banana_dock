@@ -18,7 +18,7 @@ import com.car.dockbar.vehicle.SensorBridge
 import com.car.dockbar.vehicle.VehicleController
 
 /**
- * 温度弹窗（主驾 / 副驾）—— 长按 Dock 温度组合按钮的中间值弹出（不再进系统空调页面）。
+ * 温度弹窗由 Dock 温度组合按钮中间值的长按操作打开。
  *
  * 布局（按用户示意图）：
  *  左栏：温度档位竖排列表（15.5~28.5℃，步进 0.5），当前温度对应档位蓝字高亮，点某项直接设温；
@@ -60,21 +60,12 @@ class TemperaturePopup(
     }
 
     // 左栏：标准 ScrollView 滚轮 —— 完整温度档位（15.5~28.5 步进 0.5），滚动停止后居中项生效
-    // ★ v1.4.41 高亮改「固定居中半透明遮罩」：颜色不再跟字走（滑快了会错位），
-    //   可视区正中盖一层半透明条，文字在遮罩下滚过
+    // 高亮条固定在可视区中央，温度文字在其下滚动。
     private val tempCells = mutableListOf<Pair<Float, TextView>>()
     private var tempScroll: ScrollView? = null
     private var lastScrollY = -1
     /**
-     * ★ v1.4.77：滚动停止检测（**固定间隔自检**，不被滚动事件取消）。
-     *
-     * 旧实现的毛病：每次 onScrollChanged 都 `removeCallbacks + postDelayed(300)`，
-     *   而快速甩动时 ScrollView 会**持续惯性滚动**几百毫秒，每次滚动都把定时器往后推
-     *   → settle 迟迟不触发 → 用户感觉「快速滑动不会选中」。
-     *
-     * 现在：定时器每 150ms 自己检查一次「scrollY 还在不在变」，
-     *   还在变就再等 150ms（最多 8 轮 / 1.2s），停了就立刻 settle。
-     *   滚动事件**不再取消**这个定时器，所以响应最快 150ms。
+     * 定时器每 150ms 检查滚动位置是否变化；仍在滚动时最多等待 8 轮，静止后执行吸附。
      */
     private val scrollIdleCheck: Runnable = Runnable {
         val sc = tempScroll
@@ -88,15 +79,15 @@ class TemperaturePopup(
         onScrollSettled()
     }
 
-    /** ★ v1.4.77：settle 等待轮次计数 */
+    /** 滚动静止检测的等待轮次计数。 */
     private var settleWaitCount = 0
     /** 本弹窗对应温区（滚动回调里用） */
     private var isDriverZone = true
     /** 滚轮上下占位高度（让首/尾项能滚到居中） */
     private var wheelPadY = 0
-    /** 用户正在滚动（滚动引发的温度同步不再反向滚列表） */
+    /** 用户滚动时由居中温度项同步设温，列表位置保持由用户控制。 */
     private var userScrolling = false
-    /** ★ v1.4.76：程序侧自动滚动中（避免把自己的滚动当成用户手势） */
+    /** 程序侧自动滚动状态，避免将自动滚动识别为用户手势。 */
     private var autoScrolling = false
     /** 上次渲染到的温度（判断是否需要程序侧滚动对齐） */
     private var lastRenderedTemp: Float? = null
@@ -124,11 +115,7 @@ class TemperaturePopup(
 
     fun show(anchor: View? = null) {
         main.post {
-            // ★★ v1.4.67：抑制「同一手势的收尾」。
-            //   弹窗带 FLAG_NOT_TOUCH_MODAL：点 Dock 图标时，down 让弹窗收到
-            //   ACTION_OUTSIDE 而关闭，up 却照样落到图标上再触发一次 show()。
-            //   不压制的话 = 弹窗关了又立刻弹回来，表现为「再点图标关不掉」。
-            //   （原先只有 HvacControlPopup 做了这个压制，其余弹窗都漏了。）
+            // 点外关闭后抑制同一手势的收尾事件再次打开弹窗。
             if (DockPopupChrome.shouldSuppressShow()) return@post
             if (content != null) {
                 resetTimer()
@@ -172,11 +159,7 @@ class TemperaturePopup(
         }
         val tempList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         tempCells.clear()
-        // ★★ v1.4.76：**倒序** —— 最高温在【最上面】、最低温在【最下面】。
-        //   用户反馈「lo 在最上面 hi 在最下面」是反的。改成和车机空调面板一致：
-        //   往上滑 = 更热（HI 在顶），往下滑 = 更冷（LO 在底）。
-        //   注意：倒序只改 tempCells 的**顺序**，每个元素携带的温度值仍然正确，
-        //   所以「索引 → 滚动位置 → 温度」的换算公式全部不用动。
+        // 最高温位于顶部，向上滑动升温、向下滑动降温；每个单元仍携带对应温度值。
         var t = VehicleController.TEMP_MAX_C
         var isFirst = true
         var isLast = false
@@ -209,8 +192,7 @@ class TemperaturePopup(
             val sc = tempScroll ?: return@addOnScrollChangedListener
             onTempScrolled(sc.scrollY)
         }
-        // ★ v1.4.41 高亮条：FrameLayout 双层 —— 底层 ScrollView，顶层固定居中的半透明遮罩。
-        //   遮罩不随内容滚动，滑多快都不会错位
+        // FrameLayout 将滚动列表与固定居中的半透明高亮条分层显示。
         val wheelWrap = android.widget.FrameLayout(ctx).apply {
             clipChildren = false
         }
@@ -457,8 +439,7 @@ class TemperaturePopup(
 
     /** 滚动中：标记用户滚动 + 实时给遮罩下的格子染蓝（纯几何计算，跟随滚动位置不会错位）+ 静止判定 */
     private fun onTempScrolled(scrollY: Int) {
-        // ★ v1.4.76：程序自己的滚动（autoScrolling）不算「用户滚动」，
-        //   否则会把自己的定位当成用户手势 → 触发 settle → 又滚 → 死循环。
+        // 程序侧自动滚动不触发用户滚动处理，避免重复吸附。
         if (autoScrolling) {
             lastScrollY = scrollY
             return
@@ -467,9 +448,7 @@ class TemperaturePopup(
             lastScrollY = scrollY
             userScrolling = true
             highlightCentered(null)
-            // ★ v1.4.77：**不再 removeCallbacks 取消定时器** ——
-            //   取消会让惯性滚动无限推迟 settle（快速滑动不选中的根因）。
-            //   定时器每 150ms 自检一次「还在不在滚」，最快 150ms 内就 settle。
+            // 重置等待轮次并启动滚动静止检测。
             settleWaitCount = 0
             main.removeCallbacks(scrollIdleCheck)
             main.postDelayed(scrollIdleCheck, 150L)

@@ -421,7 +421,7 @@ object LogUploader {
     @Volatile private var liveStarted = false
 
     private val liveLineListener: (String) -> Unit = { line ->
-        // 上传结果自己打的日志不再送一遍，否则失败重试会自己喂自己
+        // 排除上传结果日志，避免失败重试重复发送同一结果。
         if (!line.contains("日志上传")) {
             synchronized(liveLock) {
                 liveLines.addLast(line)

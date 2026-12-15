@@ -5,29 +5,13 @@ import com.car.dockbar.util.Logx
 import java.lang.reflect.Method
 
 /**
- * 车辆传感器桥（ISensor 通道，纯反射）。
- *
- * ★★ v1.4.72：**连续量与事件量是两套 API，之前只用了连续量**。
- *   - 连续量：`getSensorLatestValue(int) → float`
- *       车内温度 0x100c00 / 车外温度 0x100b00
- *   - 事件量：`getSensorEvent(int) → int`
- *       **点火状态 0x200100**（OFF/ACC/ON/START）
- *       档位 0x200200 / 手刹 0x200300 / 日夜模式 0x201000
- *       **车内 PM2.5 等级 0x202200 / 车外 PM2.5 等级 0x202100**
- *
- *   之前空气质量全 null 的根因不是 ID 错，而是**用连续量接口去读事件量 ID**。
- *   （0x100400/0x100500 那些 AQI 连续量通道本车确实返回 Float.MAX_VALUE。）
- *
- * 信号来源：《Dock桌面关系与车辆信号研究报告》5.3.4/5.3.5/5.3.7（smali 可复核）：
- *  - 点火状态 SENSOR_TYPE_IGNITION_STATE = 0x200100
- *  - 车内 PM2.5 等级 = 0x202200 / 车外 PM2.5 等级 = 0x202100
- *  - 车内温度 0x100c00 / 车外温度 0x100b00
- *
- * ⚠️ 与 VehicleBridge 的关系：ISensor 与 ICarFunction 是 ICar 上两个不同的管理器。
- *    这里只调用 getSensorManager + getSensorLatestValue，**绝不触碰已禁用的
- *    Customize 系列接口**（那会 native 崩溃）。读取全部 runCatching 包裹。
- *
- * ⚠️ 报告 3.3：getSensorLatestValue 是拉取式缓存值，信号未就绪可能返回 0.0f —— 按「无数据」处理。
+ * ISensor 传感器反射桥，与 ICarFunction 车控接口相互独立。
+ * 连续量通过 getSensorLatestValue 读取，事件量通过 getSensorEvent 读取。
+ * 信号编号参考《Dock桌面关系与车辆信号研究报告》5.3.4／5.3.5／5.3.7：
+ * 车内／车外温度为 0x100c00／0x100b00，点火状态为 0x200100，
+ * 车内／车外 PM2.5 等级为 0x202200／0x202100；静态编号不证明车型支持。
+ * 本模块仅获取传感器管理器并读取上述两类值，不调用 Customize 接口。
+ * 读取异常和无效哨兵值返回 null；未就绪的缓存可能返回 0.0f，同样按无数据处理。
  */
 object SensorBridge {
 
@@ -41,7 +25,7 @@ object SensorBridge {
     const val PM25_INDOOR = 0x100300      // 车内 PM2.5
     const val PM25_AMBIENT = 0x100200     // 车外 PM2.5
 
-    // ★★ v1.4.72：**事件量**（用 getSensorEvent 读，不是 getSensorLatestValue）
+    // 事件量通过 getSensorEvent 读取，与连续量接口分开。
     /** 点火状态：OFF / ACC / ON / START */
     const val IGNITION_STATE = 0x200100
     /** 档位 */
@@ -74,14 +58,12 @@ object SensorBridge {
 
     private var sensorMgr: Any? = null
     private var latestMethod: Method? = null
-    /** ★ v1.4.72：事件量读取方法 getSensorEvent(int) → int */
+    /** 事件量读取方法 getSensorEvent(int) → int。 */
     private var eventMethod: Method? = null
 
     val isReady: Boolean get() = sensorMgr != null && latestMethod != null
 
-    /** 从 VehicleBridge 持有的 ICar 实例上取 ISensor 管理器（反射）。
-     *  ★ v1.4.48：失败后允许重试——用户真车日志实锤「弹窗打开时车控未连接 → init 失败
-     *  → 永不重试 → AQI 永远无数据」。现在只要车控会话后来建立了，就能补上。 */
+    /** 从当前 ICar 会话获取 ISensor；未就绪时返回 false，后续调用可重新初始化。 */
     @Synchronized
     fun init(ctx: Context): Boolean {
         if (isReady) return true
@@ -96,7 +78,7 @@ object SensorBridge {
                         it.parameterTypes.size == 1 &&
                         it.parameterTypes[0] == Int::class.javaPrimitiveType
             }
-            // ★ v1.4.72：事件量接口（点火状态 / 档位 / PM2.5 等级都靠它）
+            // 事件量接口用于点火状态、档位和 PM2.5 等级等信号。
             eventMethod = sm.javaClass.methods.firstOrNull {
                 it.name == "getSensorEvent" &&
                         it.parameterTypes.size == 1 &&
@@ -114,7 +96,7 @@ object SensorBridge {
             )) {
                 Logx.d("SensorBridge 探测(连续量) 0x${id.toString(16)} = ${readFloat(id)}")
             }
-            // ★ v1.4.72：事件量探测（点火状态 / 档位 / PM2.5 等级）
+            // 就绪时读取事件量，供日志核对点火状态、档位和 PM2.5 等级。
             for (id in intArrayOf(
                 IGNITION_STATE, GEAR, HANDBRAKE_STATE, DAY_NIGHT,
                 PM25_LEVEL_AMBIENT, PM25_LEVEL_INDOOR, PM25_STATE_INDOOR
@@ -128,17 +110,9 @@ object SensorBridge {
     }
 
     /**
-     * 读连续量传感器（float）。未就绪 / 异常 / 无效哨兵 → null。
-     *
-     * ★ 无效哨兵不只有 0.0f。真车实测（CX11，2026-10-20 18:01）：
-     * ```
-     * 0x100500（车内 AQI）= 3.4028235E38   ← Float.MAX_VALUE
-     * 0x100400（车外 AQI）= 3.4028235E38
-     * 0x100c00（车内温度）= 26.7           ← 正常
-     * ```
-     * 早期只排除 0.0f，于是把 Float.MAX_VALUE 直接 `%.0f` 打印成
-     * 340282346638528860000000000000000000000 —— 这就是「AQI 数字不对」的根因。
-     * 现在把 NaN / ±Infinity / Float.MAX_VALUE 一并当「无数据」。
+     * 读取连续量；未就绪、异常、0、NaN、无穷值及 Float.MAX_VALUE 返回 null。
+     * CX11 2026-10-20 18:01 日志中，AQI 通道 0x100500／0x100400 返回 Float.MAX_VALUE，
+     * 而舱温 0x100c00 返回 26.7；该观测仅代表对应车辆会话。
      */
     fun readFloat(sensorId: Int): Float? {
         val m = latestMethod ?: return null
@@ -155,15 +129,7 @@ object SensorBridge {
         }
     }
 
-    /**
-     * ★★ v1.4.72：读**事件量**（int）。
-     *
-     * 事件量与连续量是两套 API：
-     *  - 连续量 `getSensorLatestValue(int) → float`（温度）
-     *  - 事件量 `getSensorEvent(int) → int`（点火状态 / 档位 / PM2.5 等级…）
-     *
-     * 之前空气质量全 null 就是因为用错了接口。
-     */
+    /** 通过 getSensorEvent 读取事件量；未就绪、异常、-1 或 Int.MAX_VALUE 返回 null。 */
     fun readEvent(sensorId: Int): Int? {
         val m = eventMethod ?: return null
         val s = sensorMgr ?: return null
@@ -178,18 +144,12 @@ object SensorBridge {
         }
     }
 
-    /** ★ v1.4.72：当前点火状态（null = 读不到；否则用 [Ignition.label] 转文字） */
+    /** 当前点火状态；无数据返回 null，文字描述见 [Ignition.label]。 */
     fun readIgnitionState(): Int? = readEvent(IGNITION_STATE)
 
     /**
-     * 读空气质量：**优先 AQI，取不到退回 PM2.5**（μg/m³）。
-     *
-     * @return Pair(数值, 单位标签)；都取不到返回 null，调用方应显示 `--`
-     */
-    /**
-     * 读空气质量：**优先 AQI，取不到退回 PM2.5**（μg/m³）。
-     *
-     * @return Pair(数值, 单位标签)；都取不到返回 null，调用方应显示 `--`
+     * 依次读取 PM2.5 事件等级、连续量 AQI 和连续量 PM2.5，首个有效值与单位一起返回。
+     * 均无数据时返回 null，由调用方显示 `--`。
      */
     fun readAirQuality(indoor: Boolean): Pair<Float, String>? {
         // ① 事件量通道：PM2.5 等级（本车真实可用的通道）
@@ -205,15 +165,8 @@ object SensorBridge {
     }
 
     /**
-     * ★★ v1.4.64：暴力扫描 ISensor 通道，找出真实的空气质量 / 温度 ID。
-     *
-     * 真车日志实锤（1.4.62，21:04）：
-     * ```
-     * 0x100500 = null  0x100400 = null  0x100300 = null  0x100200 = null  ← 空气质量全无
-     * 0x100c00 = 33.5（车内温度）  0x100b00 = 22.0（车外温度）  ← 正常
-     * ```
-     * → ISensor 是通的（温度能读），但空气质量 ID 猜错了（oneOS_Dock 那张表是别的车型）。
-     * 与其猜，不如把 ISensor 的 ID 空间扫一遍：0x100000..0x200000，步长 0x100。
+     * 只读扫描连续量 ID 0x100000..0x200000，步长 0x100，用于收集车型信号候选。
+     * 单个命中值只能说明该 ID 可读，信号含义需结合车型资料及多次观测核实。
      */
     fun scanSensors(): String {
         if (latestMethod == null || sensorMgr == null) {
@@ -253,9 +206,6 @@ object SensorBridge {
         }
     }
 
-    /**
-     * ★★ v1.4.64：空气质量专属扫描（给主界面「扫描 ISensor」按钮用）。
-     * 见 [scanSensors]。
-     */
+    /** 空气质量诊断使用的连续量扫描入口，扫描范围见 [scanSensors]。 */
     fun scanAirQuality(): String = scanSensors()
 }

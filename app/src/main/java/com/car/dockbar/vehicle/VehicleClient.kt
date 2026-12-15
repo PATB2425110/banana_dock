@@ -18,8 +18,8 @@ import com.car.dockbar.util.Prefs
 /**
  * 车控客户端（运行在主进程）。
  *
- * 主进程**不再直接触碰 ECarX adaptapi**，全部通过 [VehicleControlService]（独立进程 `:car`）完成。
- * 这样即使车控 native 崩溃，也只是 `:car` 进程死掉，Dock 本身不受影响。
+ * 主进程通过独立的 [VehicleControlService]（进程 `:car`）访问 ECarX adaptapi。
+ * 车控 native 崩溃限制在 `:car` 进程，Dock 主进程继续运行。
  *
  * 对外暴露的接口刻意与 [VehicleController] 保持一致（同名方法），
  * 这样 UI 层（DockOverlayService / DockCatalog / MainActivity）几乎不用改。

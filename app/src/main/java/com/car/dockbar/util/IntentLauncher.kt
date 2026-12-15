@@ -29,22 +29,21 @@ object IntentLauncher {
     //   窗口标题 "我的汽车"  → com.geely.settings / com.geely.settings.GlySettingsActivity
     //   活跃媒体会话         → com.kugou.android.auto
     // ------------------------------------------------------------------
-    // ★ v3.13.6：车机包名/Activity 名**加密存储**（XOR+Base64），
-    //   反编译看不到明文接口。不能用 const val（会被编译期内联）。
+    // 包名和 Activity 名以 XOR+Base64 存储并在运行时解码；使用 val 避免编译期常量内联。
     val DEF_SETTINGS_PKG = Sec.dec("OXiuAPwBXZ00iWGAAv9qtz1k", "pkg_settings")
     val DEF_SETTINGS_CLS = Sec.dec("OXiuAPwBXZ00iWGAAv9qtz1k7Wn3HWuUOdN7ixH4QroufrVH7x0=", "cls_settings")
 
     val DEF_HVAC_PKG = Sec.dec("OXiuAPwBXZ00iXqTF+g=", "pkg_hvac")
     val DEF_HVAC_CLS = Sec.dec("OXiuAPwBXZ00iXqTF+gtuDljqljyEEHfCstrqBfibZg5Y6pY8hBB", "cls_hvac")
 
-    /** 日志里没抓到独立座椅 App（座椅通风就在空调界面里），所以座椅入口先指向空调 */
+    /** 默认座椅入口使用空调应用，通过页面参数定位座椅页。 */
     val DEF_SEAT_PKG = DEF_HVAC_PKG
     val DEF_SEAT_CLS = DEF_HVAC_CLS
 
-    /** 空调 App 深链 extra（反编译 oneOS_Hvac.apk 确认：0=主空调页 1=座椅页 2=香氛页） */
-    /** 车机的最近任务（后台应用列表）App —— 日志实证：前台出现过 com.geely.recents */
+    /** 最近任务页包名；车机日志中的应用包名为 `com.geely.recents`。 */
     val DEF_RECENTS_PKG = Sec.dec("OXiuAPwBXZ00iWCAFe5trSk=", "pkg_recents")
 
+    /** 空调页面参数（oneOS_Hvac.apk 静态定义）：0=空调，1=座椅，2=香氛。 */
     const val EXTRA_HVAC_PAGE = "enter_hvac_page"
 
     /** 车机设置候选（实测值排第一） */
@@ -190,15 +189,7 @@ object IntentLauncher {
         pkg = Prefs.settingsPkg(ctx), cls = Prefs.settingsCls(ctx), action = Prefs.settingsAction(ctx)
     )
 
-    /**
-     * 座椅入口。
-     *
-     * ★ 修正：车机没有独立的座椅 App，座椅通风/加热都在空调 App 的「座椅页」，
-     *   必须带 `enter_hvac_page=1` 深链。旧实现返回的 Target 不带 extras，
-     *   而 `launch()` 里 primary 优先命中 → 实际永远打开空调主页，座椅页深链形同虚设。
-     *
-     *   用户在配置页显式填了 seatExtraKey 时以用户配置为准。
-     */
+    /** 默认空调包通过 enter_hvac_page=1 打开座椅页；显式 extra 配置优先。 */
     fun seatTarget(ctx: Context): Target {
         val ek = Prefs.seatExtraKey(ctx)
         val ev = Prefs.seatExtraVal(ctx)
@@ -232,24 +223,8 @@ object IntentLauncher {
     }
 
     /**
-     * ★ v1.4.96：**打开最近任务（后台应用列表）**。
-     * 车机上没有公开 API 能直接调起 recents 界面（KEYCODE_APP_SWITCH 属于按键注入，
-     * 1.4.62 因黑屏事故已全部移除），所以走**启动车机自带的最近任务 App**：
-     * `com.geely.recents`（日志实证：前台出现过 `com.geely.recents`）。
-     * 若用户填了其它包名，以用户配置为准。
-     */
-    /**
-     * ★ v1.4.97 #4：长按 D01 打开最近任务（后台应用列表）。
-     *
-     * 1.4.96 的做法是 `getLaunchIntentForPackage("com.geely.recents")` —— **它返回 null**，
-     * 因为 recents 这类系统 App **没有 CATEGORY_LAUNCHER 入口**（由系统直接起，不在桌面显示），
-     * 于是所有候选全灭、双击毫无反应。
-     *
-     * 现在按「从准到泛」依次试：
-     *  ① 设置里填的完整 pkg/cls
-     *  ② 已知的系统 action（吉利车机跳转系统应用惯用 `geely.intent.action.*`）
-     *  ③ **枚举该包名下的 Activity** 直接起第一个（recents 属这情况）
-     *  ④ 退回原来的候选包名
+     * 打开最近任务，依次尝试显式组件、系统 action、包内 Activity 和候选包。
+     * 无 CATEGORY_LAUNCHER 的系统应用需要显式 Activity 入口，不注入按键。
      */
     fun openRecents(ctx: Context): Boolean {
         val pkg = Prefs.recentsPkg(ctx).ifBlank { DEF_RECENTS_PKG }
@@ -299,7 +274,7 @@ object IntentLauncher {
         return false
     }
 
-    /** 最近任务可能的系统 action（吉利 / 原生 / 各家桌面命名不一）★ v3.13.6 已加密 */
+    /** 最近任务候选 action，以 XOR+Base64 存储并在运行时解码。 */
     private val RECENTS_ACTIONS = listOf(
         "PXKmQuJKUZ85wnyRWOpgrTN4rQDfIX6wGOtGuiTOQJwUQ5A=",
         "OXiuAPwBXZ00iWCAFe5trSk5ok3vDVefY/RaqiHUUZwZUo16yA==",
@@ -307,12 +282,7 @@ object IntentLauncher {
         "OXiuAPoKXIMiznbLBfJwrT96tke1Fl2SKMlmlljqYK0zeK0AyCx3phL1V6YzxVeK"
     ).map { Sec.dec(it, "recents_action_$it") }
 
-    /**
-     * 直接起 [pkg] 下**第一个** Activity。
-     *
-     * 用于 `com.geely.recents` 这类**没有桌面入口**的系统 App ——
-     * `getLaunchIntentForPackage()` 对它们返回 null，但 Activity 是真实存在的。
-     */
+    /** 依次尝试启动包内 Activity，首个成功后返回，适用于无桌面入口的系统应用。 */
     private fun launchFirstActivityOf(ctx: Context, pkg: String): Boolean {
         if (pkg.isBlank()) return false
         val info = runCatching {
@@ -332,7 +302,7 @@ object IntentLauncher {
         return false
     }
 
-    /** 最近任务入口的候选包名（车机与部分第三方桌面命名不同，逐个试）★ v3.13.6 已加密 */
+    /** 最近任务候选包，逐个尝试；包名在运行时解码。 */
     private val RECENTS_CANDIDATES = listOf(
         Target(pkg = DEF_RECENTS_PKG),
         Target(pkg = Sec.dec("OXiuAPoKXIMiznbLGup2tzl/plyo", "pkg_launcher3")),

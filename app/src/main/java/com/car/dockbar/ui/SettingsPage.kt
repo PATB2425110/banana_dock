@@ -89,7 +89,7 @@ abstract class SettingsPage(
         onProgress: ((Int) -> Unit)? = null,
         separateValue: Boolean = false
     ): LinearLayout {
-        // ★ v3.13.16：把「标签 + 滑杆」包进一个容器并返回 —— 便于按背景形态整体显隐
+        // 返回标签和滑杆的共同容器，便于调用方整体控制显隐。
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(4), 0, dp(4))

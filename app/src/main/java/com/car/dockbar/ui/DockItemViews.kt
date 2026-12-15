@@ -43,7 +43,7 @@ class DockIconView @JvmOverloads constructor(
 
     val image = ImageView(context)
     private var active = false
-    /** true = 图标用外部传入的 Drawable 自绘（如风向/座椅/循环的复合图标），不再上色 */
+    /** true 表示使用外部 Drawable 自绘图标并保留其颜色。 */
     private var custom = false
 
     init {
@@ -65,8 +65,7 @@ class DockIconView @JvmOverloads constructor(
     }
 
     /**
-     * ★ v3.13.7：运行时改图标像素尺寸（播放键跟随槽宽自适应用）。
-     * 传入的 px 是「屏幕上真正看到的图标边长」，直接改 ImageView 的布局参数。
+     * 设置图标的实际像素边长，播放键可据槽宽适配。
      */
     fun setIconSizePx(px: Int) {
         val lp = image.layoutParams
@@ -77,13 +76,10 @@ class DockIconView @JvmOverloads constructor(
         }
     }
 
-    /** 用自绘 Drawable 作为图标（颜色由 Drawable 自己控制，不再染白/强调色） */
+    /** 使用自绘 Drawable 作为图标，并保留其颜色。 */
     fun setDynamic(d: android.graphics.drawable.Drawable) {
         custom = true
-        // ★ v3.1：先清掉颜色滤镜。
-        //   init 里 applyTint() 已经给 ImageView 挂上白色 ColorFilter，
-        //   而 setImageDrawable 不会自动清滤镜 → 用户自己的 App 图标被整张罩成白色。
-        //   （系统 Dock 的第三方 App 图标是原色显示的。）
+        // 清除初始化阶段设置的颜色滤镜，保证动态 Drawable 保留原色。
         image.clearColorFilter()
         image.setImageDrawable(d)
     }
@@ -291,12 +287,7 @@ class DockValueView @JvmOverloads constructor(
     /**
      * 风速显示。
      *
-     * ★ v1.4.85：AUTO 模式下按 [DockValueView] 的设计注释显示「**档位 + A**」
-     *   （原文：「风速：3 档 / 自动：3 A（A 用强调色）」）——
-     *   大号主值 = 当前 AUTO 风道档位（1..5），蓝色小字 A = AUTO 标记。
-     *   之前写成 `render("AUTO", null, null)`，只显示 AUTO 字样、看不到是第几档
-     *   （用户反馈「AUTO 图标旁边应该加一个档位显示」）。
-     *   读不到档位（level<=0）时才退回纯 "AUTO"。
+     * AUTO 模式显示当前档位和强调色 A 标记；档位无效时显示「AUTO」。
      */
     fun renderFan(level: Int, auto: Boolean) {
         if (auto) {
@@ -331,7 +322,7 @@ class DockMusicView @JvmOverloads constructor(
     val tvTitle: TextView = OverflowTextView(context)
     val tvArtist: TextView = OverflowTextView(context)
 
-    /** ★ v3.13.11：当前生效的字号缓存（避免每次 onMeasure 都 setTextSize 触发 requestLayout 死循环） */
+    /** 当前生效的字号缓存，避免在 onMeasure 中反复触发 requestLayout。 */
     private var curTitlePx = -1f
     private var curArtistPx = -1f
     // 媒体矢量裁去多余留白，避免 FIT_CENTER 缩小播放、暂停和下一首的可见轮廓。
@@ -340,7 +331,7 @@ class DockMusicView @JvmOverloads constructor(
         contentDescription = "下一首"
     }
 
-    // 专辑图：原 0.80× 缩到 0.7×（即 0.56× 栏高），左移腾出空间给歌曲信息
+    // 专辑图按栏高缩放并左移，为歌曲信息留出空间。
     private val albumSize = (barHeightPx * 0.80f * 0.7f).toInt().coerceAtLeast(8)
     private val albumRadius = resources.getDimension(R.dimen.compact_surface_radius).coerceAtMost(albumSize * 0.16f)
     private val albumPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -446,10 +437,7 @@ class DockMusicView @JvmOverloads constructor(
         // 这样布局/边距都由 LinearLayout 正常处理（保留 marginStart）。
         btnPlay.layoutParams = btnPlay.layoutParams.apply { width = hotW }
         btnNext.layoutParams = btnNext.layoutParams.apply { width = hotW }
-        // ★ v3.13.11：歌名 / 歌手字号随音乐卡宽度自动增加（用户指定）
-        //   歌名 295px→14px、500px→20px；歌手 295px→11px、500px→14px（线性）
-        //   ※ setTextSize 每次调用都会 requestLayout，必须「值变了才设」，
-        //     否则在 onMeasure 里会陷入 measure → requestLayout → measure 死循环。
+        // 歌名和歌手字号随卡宽线性伸缩；只在字号变化时调用 setTextSize，避免布局请求循环。
         val titlePx = lerp(cardW, TITLE_MIN_PX, TITLE_MAX_PX) * textScale
         if (curTitlePx != titlePx) {
             curTitlePx = titlePx
@@ -495,7 +483,7 @@ class DockMusicView @JvmOverloads constructor(
         const val PLAY_HOT_MIN_PX = 48
         const val PLAY_HOT_MAX_PX = 64
 
-        /** ★ v3.13.11：歌名 / 歌手字号随卡宽线性伸缩（px，用户指定） */
+        /** 歌名和歌手字号随卡宽线性伸缩（px，用户指定）。 */
         const val TITLE_MIN_PX = 14
         const val TITLE_MAX_PX = 20
         const val ARTIST_MIN_PX = 11

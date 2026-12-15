@@ -34,7 +34,7 @@
         android:textColor="@color/text_secondary"
         android:textSize="24sp" />
 
-    <!-- ★ v1.5.6：「开启前台应用检测」与「从已安装应用中选择」并排对称显示 -->
+    <!-- 前台应用检测与应用选择入口并排显示 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

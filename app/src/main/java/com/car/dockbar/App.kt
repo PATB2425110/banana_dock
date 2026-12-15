@@ -28,8 +28,7 @@ class App : Application() {
         // 用户什么都不用做，App 会自己退到「能跑」的配置，
         // 每次崩溃都会把当时的等级随日志上传，据此即可定位是哪一层的问题。
         //
-        // 版本变更（升级 / 重装）时重置：否则旧版本的崩溃计数会把新包直接压到最低档，
-        //   用户会觉得「装了新包连车控都没了」。
+        // 版本变更（升级或重装）时清零崩溃计数和安全等级，并恢复车控能力。
         val ver = appVersion(this)
         val versionChanged = Prefs.lastVersion(this) != ver
         val rawStreak = LogUploader.updateCrashStreak(this, LogUploader.lastReportHadCrash)
@@ -47,12 +46,8 @@ class App : Application() {
         } else {
             rawStreak
         }
-        // ★ 封顶 L3，不再有 L4。
-        //   旧版 streak>=5 会升到 L4「连车控都不初始化，只剩纯 UI」——用户在 CX11 上
-        //   正是被压到这一档，表现为「空调状态全丢了」。
-        //   但车控**读取**是安全通道（读不到只返回 0xff 哨兵，不会崩），
-        //   真正的崩溃源是 watcher 回调与写入，这两处已分别由开关和熔断单独控制。
-        //   所以降级最多只关「弹窗 / 截屏 / 歌词 / 媒体」，车控状态始终保留。
+        // 安全等级最高为 L3：降级可关闭弹窗、媒体和歌词功能，车控状态读取保持启用。
+        // 已验证的 native 崩溃风险来自事件回调与写入；车控读取失败时返回 0xff 哨兵。
         val level = when {
             streak >= 4 -> 3
             streak >= 3 -> 2
@@ -89,13 +84,6 @@ class App : Application() {
             }
         }
 
-        // ★ 连续崩溃不再因为「开过模糊」退回渐变。模糊不再抓屏。
-
-        // ★★ v1.4.51 二分熔断：关掉 watcher / 写入 / 温度通道之后 CX11 仍在闪退，
-        //    说明还有别的 abort 源。这里按「先摘最可疑的、再摘次可疑的」逐级断电，
-        //    每次断电都把结论打进日志，远端一看日志就知道崩在哪一层。
-        //
-        //    （v1.4.93 起「反射截屏采样」已整体删除，安全模式不再含这一档）
         //    第 2 级（streak>=3）：关「整个车控通道」——连 Car.create() 都不调，
         //      Dock 退化成纯 UI。若这一档还崩，则崩溃与厂商接口无关。
         if (streak >= 3 && Prefs.vehicleApiEnabled(this)) {

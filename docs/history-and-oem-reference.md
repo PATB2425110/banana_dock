@@ -27,7 +27,7 @@
 - `com.geely.hvac` 的主面板是 `GlyMainActivity`，`enter_hvac_page=0` 表示空调主面板，`1` 表示座椅页；`SeatSetDetailActivity` 是可选的独立座椅页。
 - Provider `com.geely.hvac` 的 `projection[0]` 可为 `open`、`show`、`close`、`getVisibility`，但当前项目的目标 Activity 路径通常优先命中，Provider 是备用路径。
 - oneOS 系统应用拥有平台级权限；普通应用不能把这些权限当作自己的能力，只能通过当前允许的反射/跳转/系统授权路径工作。
-- 原厂布局使用数字 itemId、区域、位置、图标、是否可移动、初始值和启动包名等字段；当前项目已经改为 `DockEntry`/`Builtin` 模型，不应把原厂 JSON 当作当前持久化格式。
+- 原厂布局使用数字 itemId、区域、位置、图标、是否可移动、初始值和启动包名等字段；本项目使用 `DockEntry`/`Builtin` 模型，两者的持久化格式不同。
 - 原厂车控 itemId 的历史映射包括：AUTO `400002`、前/后除霜 `400003/400004`、AUTO 风量 `400005`、循环 `400006`、座椅加热/通风 `400009..400012`、主驾温度 `400013`、双温 `400015`、手动风量 `400018`、风向 `400019`、AC `400020`、方向盘加热 `400022`、座椅入口 `400034`。这些是逆向索引，不是当前 `DockEntry` action 名。
 
 ### 1.3 早期车控问题

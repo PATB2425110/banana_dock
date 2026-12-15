@@ -37,7 +37,7 @@ object VehicleController {
         val seatHeat: Int = 0,
         val acOn: Boolean = false,
         val tempDualOn: Boolean? = null,
-        // ★ v1.4.35：温度弹窗 / 座椅弹窗所需
+        // 温度弹窗和座椅弹窗使用的副驾状态
         val seatVentPassenger: Int = 0,
         val seatHeatPassenger: Int = 0,
         val defrostFront: Boolean = false,      // 前挡除霜/加热（0x10040200）
@@ -76,9 +76,7 @@ object VehicleController {
     /** 座椅通风 / 加热档位上限（0=关，1..3） */
     const val SEAT_LEVEL_MAX = 3
 
-    // ★ v1.4.48 修正（用户真车日志）：前除霜真车 funcId 是 0x10040200（事件映射表），
-    //   而非 oneOS_Hvac 常量表里的 0x10040100；三个信号的 areaId 在真车都是全局区
-    //   0x80000000（日志实锤：0x10010300 / 0x10030100 事件 zone=-2147483648），不再用 zone=1
+    // 实车日志确认前挡除霜 functionId 为 0x10040200；相关无分区信号使用全局 zone 0x80000000。
     /** 前挡除霜/加热（HVAC_DEFROST_FRONT） */
     private const val FUNC_DEFROST_FRONT = VehicleChannels.FUNC_DEFROST_FRONT_MAX
     /** 后挡除霜/加热（HVAC_DEFROST_REAR） */
@@ -97,15 +95,9 @@ object VehicleController {
     private const val FUNC_SEAT_NUM = 0x2d410f00
 
     /**
-     * ★★ v1.4.89：座椅记忆**当前位置**（读这个才靠谱）。
-     *
-     * 来源：反编译参考 2.3 节（`SETTING_FUNC_*`，来自**座椅调节模块**，不是 HVAC）：
-     * ```
-     * SEAT_POSITION_SAVE = 0x2d400100   ← 当前处于第几号记忆位（1/2/3）
-     * SEAT_POSITION_SET  = 0x2d400200   ← 调用第几号记忆位（写 1/2/3）
-     * SEAT_NUM           = 0x2d410f00   ← 记忆位数量（本车 = 3，且该通道读不到）
-     * ```
-     * 我们之前只用了 `SEAT_NUM`（读不到），**真正的「选/读」两个通道压根没接**。
+     * 座椅记忆当前位置通道，来自 oneOS_Hvac `GlyCarPropertyIds`：
+     * `SEAT_POSITION_SAVE = 0x2d400100` 读取当前位置，`SEAT_POSITION_SET = 0x2d400200` 选择位置；
+     * 本车 `SEAT_NUM = 0x2d410f00` 通道读不到。
      */
     private const val FUNC_SEAT_POSITION_SAVE = 0x2d400100
     // 注：FUNC_SEAT_POSITION_SET 已在上面（0x2d400200）声明
@@ -121,15 +113,12 @@ object VehicleController {
     private val listeners = mutableSetOf<(State) -> Unit>()
 
     /**
-     * ★★ v1.4.78：**HAL 读写专用后台线程**。
-     *
-     * 为什么要：调温一次要打 4~6 次 binder IPC（读上下限 / 写 / 写回读…），
-     * 每次几十毫秒。跑在主线程上 → **点温度 ± 会顿一下**（用户实测反馈）。
-     * 现在：主线程只做乐观更新（立即响应），HAL 读写全丢到这个单线程上。
+     * HAL 读写通过专用后台线程执行，避免多次 Binder IPC 阻塞主线程。
+     * 调用方可先更新界面，实际读写结果由后台命令和状态观测确认。
      */
     private val hal = HvacCommands.executor
 
-    // 写后合并只包含受影响分组，不再触发整车全量读取。
+    // 写后仅刷新受影响的分组。
     private const val REFRESH_DEBOUNCE_MS = 900L
     private const val FALLBACK_PROBE_INTERVAL_MS = 2500L
     private val REFRESH_GROUPS = VehicleRefreshGroup.values()
@@ -293,8 +282,7 @@ object VehicleController {
                 )
             }
         }
-        // ★★ v1.4.51 一级隔离开关：完全不碰厂商 API。
-        //   连 Car.create() 都不调 —— 用于二分「闪退是不是厂商车控库 abort 引起的」。
+        // 此开关关闭时不初始化车控通道，空调状态保持最近缓存值。
         if (!Prefs.vehicleApiEnabled(ctx)) {
             Logx.w("车控通道已整体关闭（二分开关）：本次不调用任何厂商接口，空调状态保持上次缓存值")
             update { current -> current.copy(connected = false, backend = "已关闭（排查闪退）") }
@@ -854,7 +842,7 @@ object VehicleController {
 
     private val EMPTY_READING = GroupReading(IntArray(0), 0)
 
-    /** 显式刷新仍覆盖全部分组，但每组独立读取和发布，不再携带整份旧状态。 */
+    /** 显式刷新覆盖全部分组，各组独立读取和发布当前状态。 */
     fun refresh(ctx: Context? = null) {
         val c = ctx ?: appCtx ?: return
         requestRefresh(c, ALL_GROUPS)
@@ -1361,10 +1349,7 @@ object VehicleController {
             }
             return
         }
-        // ★★ v1.4.77：**直接写目标值**，不再「逐档步进」。
-        //   原因：温度写的是**绝对设定温度**（float ℃），系统空调也是直接写目标值
-        //   （读当前 +0.5 再写）。而旧实现把滑动跨 5℃ 拆成 10 次 tempStep，
-        //   每次都要做多次 HAL 写 + 读 → 慢到来不及「选中」，用户以为没生效。
+        // 温度写入使用绝对目标值；单次提交避免将滑动过程拆成多次 HAL 写入。
         val cur = (if (driver) state.driverTempC else state.passengerTempC) ?: Prefs.tempBase(ctx)
         if (Math.abs(next - cur) < 0.05f) {
             Logx.d("设温：已是 ${"%.1f".format(cur)}℃，无需调整")
@@ -1388,7 +1373,7 @@ object VehicleController {
         scheduleRefresh(ctx, CLIMATE_GROUP)
     }
 
-    /** ★ v1.4.35：前挡加热 开/关（0x10040100）*/
+    /** 前挡加热开关（0x10040100）。 */
     fun toggleDefrostFront(ctx: Context) {
         if (Looper.myLooper() != main.looper) { main.post { toggleDefrostFront(ctx) }; return }
         if (!Prefs.simulate(ctx) && !HvacCommands.canSubmit(ctx, "toggleDefrostFront")) return
@@ -1398,14 +1383,13 @@ object VehicleController {
             return
         }
         val sequence = preview(COMFORT_GROUP) { current -> current.copy(defrostFront = next) }   // 乐观更新
-        // ★ v1.4.60：改走 writeSwitch（复合编码优先，裸值兜底）。
-        //   旧实现 writeBareGuarded 只发裸值 0/1，真车 40 次全 FAIL。
+        // 开关量优先使用复合编码，裸值作为兜底。
         val ctxBg = ctx
         HvacCommands.submit(ctxBg, "defrost_front target=$next", { cancelTarget(sequence) }) { HvacWriteActions.writeSwitch(ctxBg, "defrost_front", FUNC_DEFROST_FRONT, ZONE_GLOBAL, next, "前挡加热") }
-        scheduleRefresh(ctx, COMFORT_GROUP)   // ★ v3.4：合并刷新（连点只跑最后一次）
+        scheduleRefresh(ctx, COMFORT_GROUP)   // 合并刷新，连点只执行一次
     }
 
-    /** ★ v1.4.35：后挡加热 开/关（0x10040300） */
+    /** 后挡加热开关（0x10040300）。 */
     fun toggleDefrostRear(ctx: Context) {
         if (Looper.myLooper() != main.looper) { main.post { toggleDefrostRear(ctx) }; return }
         if (!Prefs.simulate(ctx) && !HvacCommands.canSubmit(ctx, "toggleDefrostRear")) return
@@ -1415,13 +1399,13 @@ object VehicleController {
             return
         }
         val sequence = preview(COMFORT_GROUP) { current -> current.copy(defrostRear = next) }
-        // ★ v1.4.60：同前挡，改走 writeSwitch（复合编码优先）
+        // 开关量优先使用复合编码，裸值作为兜底。
         val ctxBg = ctx
         HvacCommands.submit(ctxBg, "defrost_rear target=$next", { cancelTarget(sequence) }) { HvacWriteActions.writeSwitch(ctxBg, "defrost_rear", FUNC_DEFROST_REAR, ZONE_GLOBAL, next, "后挡加热") }
-        scheduleRefresh(ctx, COMFORT_GROUP)   // ★ v3.4：合并刷新（连点只跑最后一次）
+        scheduleRefresh(ctx, COMFORT_GROUP)   // 合并刷新，连点只执行一次
     }
 
-    /** ★ v1.4.35：方向盘加热 —— 默认关；打开即 3 档，再点 2 档 → 1 档 → 关（用户要求从高档往低调） */
+    /** 方向盘加热循环：关闭后开启为 3 档，之后逐档下降至关闭。 */
     fun steeringHeatCycle(ctx: Context) {
         if (Looper.myLooper() != main.looper) { main.post { steeringHeatCycle(ctx) }; return }
         if (!Prefs.simulate(ctx) && !HvacCommands.canSubmit(ctx, "steeringHeatCycle")) return
@@ -1430,7 +1414,7 @@ object VehicleController {
     }
 
     /**
-     * ★ v3.1：方向盘加热 —— 直接设到指定档位（0=关 1..3），供 Dock 条目「长按升档」用。
+     * 方向盘加热设置为指定档位（0=关，1..3），供 Dock 条目长按升档使用。
      * 通道：functionId=0x10090100（HVAC_FUNC_STEERING_WHEEL_HEAT），zone=1（主驾）。
      */
     fun setSteeringHeatLevel(ctx: Context, level: Int) {
@@ -1469,20 +1453,12 @@ object VehicleController {
     }
 
     /**
-     * 读当前座椅记忆位置号（1/2/3），读不到返回 null。
-     *
-     * ★ v1.4.50：座椅弹窗原来只能「点了才高亮 1.5 秒」，看不出当前究竟在哪个位置。
-     *   现在主动读 `SEAT_NUM (0x2d410f00)`。
-     *
-     * 取值编码未实测，故两种都认：
-     *  - 复合编码 `0x2d410f01/02/03` → 取低 8 位
-     *  - 裸值 `1/2/3`
-     * zone 也逐个试（主驾 1 / 全局 0x80000000 / 前排 0x8），取第一个有效值。
+     * 读取当前座椅记忆位置号（1/2/3），读不到返回 null。
+     * 接受裸值或复合编码，并依次尝试主驾、全局和前排 zone。
      */
     fun readSeatMemoryIndex(ctx: Context): Int? {
         if (Prefs.simulate(ctx)) return null
-        // ★★ v1.4.89：**优先读 SEAT_POSITION_SAVE (0x2d400100)** —— 这才是「当前在第几号位」。
-        //   裸值 1/2/3 与复合编码 0x2d400101/02/03 都认，zone 逐个试。
+        // 优先读取当前位置通道；裸值和复合编码均有效。
         for (z in SEAT_MEMORY_ZONES) {
             val raw = VehicleBridge.readInt(FUNC_SEAT_POSITION_SAVE, z) ?: continue
             val n = if (raw > FUNC_SEAT_POSITION_SAVE) raw and 0xFF else raw
@@ -1499,10 +1475,7 @@ object VehicleController {
                 " raw=0x" + Integer.toHexString(raw) + " 不在 1..$SEAT_MEMORY_SLOTS"
             )
         }
-        // ★ v1.4.64：复合编码兜底。
-        //   本车其它通道（风量/循环/座椅通风加热）全部吃复合编码 `functionId | 值`，
-        //   座椅记忆大概率同样 —— 值 1/2/3，即 0x2d410f01/02/03。
-        //   同时 zone 扩大到 1 / 4 / 0x8 / 全局 四种。
+        // 兼容 SEAT_NUM 通道返回的裸值或复合编码，并尝试多个 zone。
         val zones = intArrayOf(1, ZONE_GLOBAL, 0x8, 4)
         for (z in zones) {
             val raw = VehicleBridge.readInt(FUNC_SEAT_NUM, z) ?: continue
@@ -1521,19 +1494,14 @@ object VehicleController {
                 return n
             }
         }
-        // ★ v1.4.74：0x2d410f00 读不到（该 ID 属于「设置」段，ECarX 侧可能不开放）。
-        //   换个思路：ISensor 里有**座椅位置的连续量**（真车 ISensor 扫描实锤有值）：
-        //     0x102600 主驾坐垫倾角 / 0x102700 主驾靠背倾角 / 0x102800 副驾座椅高度
-        //     0x102900 副驾座椅前后 / 0x102A00 副驾坐垫倾角 / 0x102500 副驾座椅前后
-        //   靠背/坐垫倾角在座椅记忆切换时变化最明显 → 用它做一个「变了就是换了位置」的启发式。
+        // 部分车辆不开放 SEAT_NUM；座椅位置传感器特征用于辅助识别记忆位。
         val seatSig = seatSignature()
         if (seatSig != null) {
             Logx.d("座椅记忆位置：0x2d410f00 读不到，改用 ISensor 座椅特征 = $seatSig")
         }
         Logx.d("座椅记忆位置：未读到有效值（SEAT_NUM 0x${FUNC_SEAT_NUM.toString(16)}，" +
             "HAL 可能不开放该通道；已试裸值+复合 × 4 zone）")
-        // ★ v1.4.97 #12：车机通道读不到 → 退回「上次我们自己调用过的记忆位」。
-        //   这样座椅弹窗至少能正确高亮我们刚选的那一个，不再三个都灰着。
+        // 车机通道和传感器均无有效值时，使用本地记录作为显示位置。
         val local = Prefs.seatMemoryIndex(ctx)
         if (local in 1..SEAT_MEMORY_SLOTS) {
             Logx.d("座椅记忆位置：车机读不到，用本地记录 → 第 $local 号位")
@@ -1543,7 +1511,7 @@ object VehicleController {
     }
 
     /**
-     * ★ v1.4.74：ISensor 座椅特征（主/副驾靠背与坐垫倾角组合）。
+     * ISensor 座椅位置特征（主/副驾靠背与坐垫倾角组合）。
      * 座椅记忆切换时这些值会变 → 可用来判断「当前是不是记忆位 1/2/3」。
      */
     private fun seatSignature(): String? {
@@ -1567,14 +1535,14 @@ object VehicleController {
         scheduleRefresh(ctx, FAN_GROUP or TEMPERATURE_GROUP)
     }
 
-    /** ★ v1.4.35：副驾座椅通风档位（0..3，通道 seat_vent_passenger / zone=4） */
+    /** 副驾座椅通风档位（0..3，通道 seat_vent_passenger / zone=4）。 */
     fun setSeatVentLevelPassenger(ctx: Context, level: Int) = writeSeatLevel(
         ctx, "seat_vent_passenger", level,
         set = { s, v -> s.copy(seatVentPassenger = v) },
         label = "副驾座椅通风"
     )
 
-    /** ★ v1.4.35：副驾座椅加热档位（0..3，通道 seat_heat_passenger / zone=4） */
+    /** 副驾座椅加热档位（0..3，通道 seat_heat_passenger / zone=4）。 */
     fun setSeatHeatLevelPassenger(ctx: Context, level: Int) = writeSeatLevel(
         ctx, "seat_heat_passenger", level,
         set = { s, v -> s.copy(seatHeatPassenger = v) },
@@ -1591,7 +1559,7 @@ object VehicleController {
     // =====================================================================
 
     /**
-     * ★★ v1.4.52：暴力扫描车控通道，把「哪些 functionId 真的有值」列出来。
+     * 扫描车控通道以识别有有效读数的 functionId。
      *
      * 为什么必须扫：内外循环 0x10030100 在本车**读回恒为 0xff**（HAL 没暴露），
      * 写也全部 FAIL —— 强烈提示 functionId 本身不对（oneOS_Dock 那张表是别的车型/版本）。
@@ -1647,7 +1615,7 @@ object VehicleController {
         }
     }
 
-    /** ★ v1.4.90：给调温调用栈日志用的当前状态描述 */
+    /** 调温调用栈日志使用的当前状态描述。 */
     private fun stateMachineStateName(): String =
         "connected=" + state.connected + " auto=" + state.fanAuto + " recirc=" + state.recircInside
 
@@ -1674,20 +1642,20 @@ object VehicleController {
         }
     }
 
-    /** ★ v1.4.74：车外环境温度（ISensor 0x100B00） */
+    /** 车外环境温度（ISensor 0x100B00）。 */
     @Volatile
     var ambientTempC: Float? = null
         private set
 
     /**
-     * ★ v1.4.75：**车内实际温度**（ISensor 0x100C00，座舱环境温度）。
+     * 车内实际温度（ISensor 0x100C00，座舱环境温度）。
      * 与「空调设定温度」（driverTempC/passengerTempC）是两回事，不可混用。
      */
     @Volatile
     var cabinTempC: Float? = null
         private set
 
-    /** ★ v1.4.72：最近一次读到的点火状态（null = 读不到） */
+    /** 最近一次读取的点火状态（null 表示不可用）。 */
     @Volatile
     var ignitionState: Int? = null
         private set
@@ -1724,7 +1692,7 @@ object VehicleController {
             if (sync) HvacCommands.submit(ctx, "temperature_sync targetSeq=$sequence", { cancelTarget(sequence) }, action)
             else HvacCommands.submitLatest(ctx, key, sequence, { cancelTarget(sequence) }, action)
         } else {
-            // 旧整数步进不是可替换绝对命令，逐次执行，避免合并后丢步数。
+            // 整数步进命令按顺序执行，避免合并命令丢失步数。
             val direction = if (step > 0) 1 else 2
             HvacCommands.submit(ctx, "$key legacy_step=$direction targetSeq=$sequence", { cancelTarget(sequence) }) {
                 sendIntegerTemperatureStep(ctx, driver, direction, sync, sequence)
@@ -1810,7 +1778,7 @@ object VehicleController {
     }
 
     // =====================================================================
-    // ★ v3.7 取证窗口（默认关闭）
+    // 取证窗口默认关闭。
     // =====================================================================
 
     /**
@@ -2148,7 +2116,7 @@ object VehicleController {
         if (resume != null && (resume.connection != connection ||
                 (c != null && resume.simulated != Prefs.simulate(c)) ||
                 ((next.fanAuto || next.fanLevel > 0) && hvacState.pendingProperties and HvacProperty.FAN.mask == 0))) {
-            // 风量被恢复（包括车机侧恢复）后不再沿用旧记录；确认前保留，以便失败后重试。
+            // 风量恢复后清除待恢复记录；确认前保留该记录，以便失败后重试。
             airflowResume = null
         }
         val previous = state

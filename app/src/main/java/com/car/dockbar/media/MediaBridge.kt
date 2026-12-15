@@ -271,23 +271,7 @@ object MediaBridge {
                 s != "-" && s != "未知" && s != "未知曲目"
     }
 
-    /**
-     * ★★ v1.4.88：**优先选「有封面」的会话**。
-     *
-     * 为什么要改（原逻辑：优先 STATE_PLAYING → 有 TITLE → 第一个）：
-     *
-     *  这台车机的媒体生态是**包名白名单制**，DiPlay / 水果互联 / DBPlay 都**伪装成
-     *  预装音乐 App 的包名**（如 `com.kugou.android.auto`）走「帆书通道」——
-     *  靠**一直播静音音频霸住媒体焦点**，所以它们的会话是**全程 STATE_PLAYING 常驻**。
-     *
-     *  而 CarPlay 源那个会话（kugou）**metadata 只有 4 个 key**
-     *  （TITLE/ARTIST/ALBUM/DURATION，**没有 ALBUM_ART**），
-     *  它永远第一个被 STATE_PLAYING 命中 → 我们就一直绑在它上面 → **永远读不到封面**。
-     *
-     *  真正带封面 Bitmap 的是另外那个会话。
-     *
-     *  候选的播放状态和元数据随时会变化，每轮只用一次采样给每个候选打分；同分优先保留当前会话。
-     */
+    /** 每轮对候选会话的播放状态和元数据各采样一次，以最高分选择会话，同分优先保持当前会话。 */
     private fun bindBest(sessions: List<MediaController>?) {
         val list = sessions ?: emptyList()
         if (list.isEmpty()) {
@@ -343,17 +327,9 @@ object MediaBridge {
     }
 
     /**
-     * ★ v1.4.97 #5：给候选会话打分，分高的当选。
-     *
-     *  4 = 正在播放 **且** 有封面
-     *  3 = 正在播放
-     *  2 = 没停（PAUSED/BUFFERING 等，可能是切歌间隙）**且** 有封面
-     *  1 = 没停 **且** 有歌名
-     *  0 = 已 STOPPED / NONE / ERROR，或啥都没有
-     *
-     * ⚠ 这台车上「帆书通道」那几个会话靠静音音频全程 STATE_PLAYING 常驻，
-     *   所以单看 playing 分不开；但**真的没在播**的那些是 STOPPED/NONE，
-     *   现在会被压到 0 分 —— 只要还有别的候选就不会再绑到它们上。
+     * 根据播放状态、封面和歌名评分：播放且有封面为 4，播放为 3，
+     * 非停止状态且有封面为 2，非停止状态且有歌名为 1，其余为 0。
+     * STOPPED、NONE 和 ERROR 状态统一记 0 分。
      */
     private fun scoreOf(playback: Int?, title: String?, art: Boolean): Int {
         val playing = playback == PlaybackState.STATE_PLAYING
@@ -370,7 +346,7 @@ object MediaBridge {
         }
     }
 
-    /** ★ v1.4.88：这个会话的 metadata 里有没有封面（Bitmap 或 URI 都算） */
+    /** 检查元数据中的位图／URI 封面，以及适用播放器通知中的大图标。 */
     private fun hasArt(md: MediaMetadata?, pkg: String?): Boolean {
         md ?: return false
         for (k in ART_KEYS) {
@@ -444,8 +420,7 @@ object MediaBridge {
             ?: ""
         val album = md?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
         val art = pickArt(md)
-        // ★ v1.4.74：专辑图诊断 —— 把 MediaMetadata 里所有 key 打出来，
-        //   这样就知道播放器到底填了什么（Bitmap? URI? 都没有?）
+        // 缺少封面时记录元数据，区分播放器提供的是位图、URI 还是空值。
         if (art == null && md != null) {
             // ★ MediaMetadata.keys() 是 API 30+ 才有的，Android 9（API 28）没有 → 用反射取
             val keys: List<String> = runCatching {
@@ -513,15 +488,14 @@ object MediaBridge {
         )
     }
 
-    /** 常见的 metadata key（Android 9 没有 keys()，反射拿不到时逐个探测这些） */
-    /** ★ v1.4.88：判断「这个会话有没有封面」用的 key（Bitmap 形态） */
+    /** 元数据中的位图封面字段。 */
     private val ART_KEYS = arrayOf(
         MediaMetadata.METADATA_KEY_ALBUM_ART,
         MediaMetadata.METADATA_KEY_ART,
         MediaMetadata.METADATA_KEY_DISPLAY_ICON
     )
 
-    /** ★ v1.4.88：URI 形态的封面 key */
+    /** 元数据中的 URI 封面字段。 */
     private val ART_URI_KEYS = arrayOf(
         "android.media.metadata.ALBUM_ART_URI",
         "android.media.metadata.ART_URI",
@@ -541,19 +515,7 @@ object MediaBridge {
         MediaMetadata.METADATA_KEY_ALBUM_ARTIST
     )
 
-    /**
-     * ★ v3.4：安全取 MediaMetadata 的字符串值。
-     *
-     * `MediaMetadata.getString(key)` 在该 key 存的**不是 String 类型**时返回 null，
-     * 而 `getText(key)` 能拿到 CharSequence。真车日志实证（蓝牙 AVRCP 播放）：
-     * ```
-     * 媒体：★ 无专辑图（metadata 取不到 key 列表），逐个探测常用 key…
-     * 媒体：   android.media.metadata.ALBUM_ART_URI → text=/storage/emulated/0/bluetooth/…AVRCP_BIP_IMG_xxx.JPEG
-     * ```
-     * 探测用 `getText` 能打出路径，而 [pickArt] 用 `getString` 却取不到
-     * → 专辑图恒为 null（而 TITLE/ARTIST 正常，因为它们是 String）。
-     * 所以两个都试，`getText` 兜底。
-     */
+    /** 播放器可能以 String 或 CharSequence 保存元数据，先取字符串，再以文本值兜底。 */
     private fun mdText(md: MediaMetadata, key: String): String? =
         runCatching { md.getString(key) }.getOrNull()
             ?: runCatching { md.getText(key)?.toString() }.getOrNull()
@@ -569,12 +531,7 @@ object MediaBridge {
             val copy = copyArt(d)
             if (copy != null) return copy
         }
-        // ★ v1.4.64：getBitmap 拿不到时，退回 URI 自己解码。
-        //   很多第三方播放器（尤其车机定制的酷狗 / CloudMusic）只填
-        //   METADATA_KEY_ALBUM_ART_URI / METADATA_KEY_ART_URI / DISPLAY_ICON_URI，
-        //   不填 Bitmap → 专辑图永远不显示。
-        // ★ v3.4：改用 [mdText]（getString 拿不到时用 getText 兜底），
-        //   否则播放器把 URI 存成 CharSequence 时这里永远取不到。
+        // 位图缺失时解码 URI；mdText 同时支持 String 与 CharSequence。
         val uri = mdText(md, MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
             ?: mdText(md, MediaMetadata.METADATA_KEY_ART_URI)
             ?: mdText(md, MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
@@ -714,25 +671,9 @@ object MediaBridge {
     private fun isSystemRunningNotice(title: String, text: String): Boolean =
         title.contains("正在运行") || text.contains("点按即可了解详情")
 
-    /** 解码专辑图 URI（http/https 走网络；content/file 走 ContentResolver） */
     /**
-     * ★★ v1.4.90：**只用「本地文件路径」这一种方式**取专辑图。
-     *
-     * 为什么只留这一条 —— 真车日志实证（水果互联 / 蓝牙 AVRCP 播放）：
-     * ```
-     * 媒体：   android.media.metadata.ALBUM_ART_URI → text=
-     *         /storage/emulated/0/bluetooth/28:4B:54:39:F6:F4AVRCP_BIP_IMG_1000059.JPEG
-     * ```
-     * `AVRCP_BIP_IMG` 是**蓝牙 AVRCP 的封面图传输标准** —— 系统把手机推过来的封面
-     * 缓存成外部存储里的一个 JPEG 文件，再把这个**裸路径**塞进 `ALBUM_ART_URI`。
-     *
-     * 它**既不是 `content://` 也不是 `http://`**，所以旧实现每次都落进 `else -> null`，
-     * 再加上前面三个 Bitmap key（ALBUM_ART/ART/DISPLAY_ICON）也全是 null
-     * → art 恒为 null → Dock 永远显示音符占位。
-     * （静态对比过 0.40 / 1.2.0：pickArt 三个 key 的字节码完全一致，
-     *   所以这不是最近改坏的，是一直如此。）
-     *
-     * 按用户要求：**取消 http/https 下载与 content:// 分支，只走本地文件**。
+     * 解码 content URI、本地绝对路径或 file URI，不下载 HTTP／HTTPS 图片。
+     * 蓝牙 AVRCP 的 ALBUM_ART_URI 可以直接保存本地 JPEG 路径。
      */
     private fun decodeArtUri(uri: String): Bitmap? {
         if (uri.isBlank()) return null

@@ -60,10 +60,7 @@ object Prefs {
     fun setWindowAlpha(ctx: Context, v: Float) = sp(ctx).edit().putFloat("window_alpha", v).apply()
 
     // ---------------- Dock 外观 ----------------
-    /**
-     * 圆角半径（px）。默认直角。
-     * 换键以丢掉旧的 14px 默认值；外观页滑条仍可另存新值。
-     */
+    /** 圆角半径（px），默认 0；外观页滑条保存到 corner_radius_px_square。 */
     fun cornerRadiusPx(ctx: Context) = sp(ctx).getInt("corner_radius_px_square", 0)
     fun setCornerRadiusPx(ctx: Context, v: Int) =
         sp(ctx).edit().putInt("corner_radius_px_square", v).apply()
@@ -124,7 +121,7 @@ object Prefs {
     fun airDirAction(ctx: Context) = sp(ctx).getString("airdir_action", null) ?: ""
 
     /**
-     * ★ v1.4.96：**最近任务（后台应用列表）**入口包名。
+     * 最近任务（后台应用列表）的入口包名。
      * 车机上实测是 `com.geely.recents`（日志里出现过「前台 com.geely.recents」）。
      * D01「返回桌面」长按时打开它。
      */
@@ -145,10 +142,8 @@ object Prefs {
     fun setTempBase(ctx: Context, v: Float) = sp(ctx).edit().putFloat("temp_base", v).apply()
 
     /**
-     * Dock 温度箭头每次调节的摄氏步长，默认 0.5℃。
-     *
-     * 使用新 key `temp_step_v3`：已保存的 `temp_step_v2`（1.0℃）不再读取，
-     * 升级后主驾/副驾温度箭头按 0.5℃ 调节。
+     * Dock 温度箭头每次调节的摄氏步长，保存在 `temp_step_v3`，默认 0.5℃。
+     * 历史 `temp_step_v2` 值不参与读取。
      */
     fun tempStep(ctx: Context) = sp(ctx).getFloat("temp_step_v3", 0.5f)
     fun setTempStep(ctx: Context, v: Float) = sp(ctx).edit().putFloat("temp_step_v3", v).apply()
@@ -163,14 +158,14 @@ object Prefs {
     fun setAutoSeatHeatCold(ctx: Context, v: Boolean) =
         sp(ctx).edit().putBoolean("auto_seat_heat_cold", v).apply()
 
-    /** 上面两条只判断一次。读到有效车外温度后置位，之后不再自动开。 */
+    /** 有效车外温度处理后设置完成标记，仅执行一次。 */
     fun ambientSeatDone(ctx: Context) = sp(ctx).getBoolean("ambient_seat_once", false)
     fun setAmbientSeatDone(ctx: Context, v: Boolean) =
         sp(ctx).edit().putBoolean("ambient_seat_once", v).apply()
 
     /**
-     * ★ v1.4.82：AUTO 风道的档位（1..5 档）。
-     * 这台车有 5 档 AUTO 风道（反编译 AutoFanSpeedClick → 0x10020200，值 0x10020201..05）。
+     * AUTO 风道档位（1..5 档）。
+     * 本车 AUTO 风道有 5 档，对应 0x10020201..05。
      */
     fun fanAutoLevel(ctx: Context) = sp(ctx).getInt("fan_auto_level", 3)
     fun setFanAutoLevel(ctx: Context, v: Int) = sp(ctx).edit().putInt("fan_auto_level", v).apply()
@@ -259,7 +254,7 @@ object Prefs {
     /** 应用用户在设置页主动选择的默认通道。 */
     fun resetHvacEventKeys(ctx: Context) = setHvacEventKeys(ctx, DEFAULT_HVAC_EVENT_KEYS)
 
-    /** 有崩溃证据或早期连续异常时清空日常可选通道；稳定后无证据退出不改勾选。 */
+    /** 有崩溃证据或启动早期连续异常时清空日常可选通道；稳定且无证据时保持用户选择。 */
     internal fun suspendHvacEventsAfterCrash(ctx: Context, hasEvidence: Boolean, earlyStreak: Int): Boolean {
         if ((!hasEvidence && earlyStreak < 1) || hvacEventKeys(ctx).isEmpty()) return false
         setHvacEventKeys(ctx, emptySet())
@@ -270,40 +265,22 @@ object Prefs {
     fun mediaEnabled(ctx: Context) = sp(ctx).getBoolean("media_enabled", true)
     fun setMediaEnabled(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("media_enabled", v).apply()
 
-    // ---------------- v1.4.51：闪退二分隔离开关 ----------------
+    // ---------------- 车控 API 隔离开关 ----------------
     /**
-     * ★★ 一级隔离开关：**完全不初始化车控通道**（连 `Car.create()` 都不调）。
-     *
-     * 背景：1.4.49 / 1.4.50 已经把温度通道、事件监听、车控写入全部关掉，CX11 上
-     * **照样闪退**（18:34–18:35 十次崩溃全部是 SIGABRT signal 6 si_code -6，
-     * pc/lr 跨版本完全一致，说明是同一个 abort 点）。剩下的厂商 API 接触面只剩
-     * 2.5 秒一次的 `getFunctionValue` 轮询 —— 所以必须能把它整个摘掉才能定性。
-     *
-     * 关掉后：Dock 完全不碰厂商任何接口，空调状态不再刷新（显示上次缓存值）。
-     * 若关掉后不再闪退 → 崩溃源确定在厂商车控库；若还闪退 → 与车控无关，另查。
+     * 关闭后不初始化车控通道，也不调用厂商接口；车控状态保留最近缓存值。
+     * 此开关可用于判断崩溃是否与车控接口有关。
      */
     fun vehicleApiEnabled(ctx: Context) = sp(ctx).getBoolean("vehicle_api_enabled", true)
     fun setVehicleApiEnabled(ctx: Context, v: Boolean) =
         sp(ctx).edit().putBoolean("vehicle_api_enabled", v).apply()
 
-    /**
-     * ★★ v1.4.65（实验）：温度走 **Customize 浮点通道** 写入。
-     *
-     * 背景：温度 int 通道 `0x10060100` 实测只读（notavailable，1362 次写入 0 成功）。
-     * 而系统空调的温度是 float（watcher 回调 18.5/22.5），
-     * 说明正规写入通道是 `setCustomizeFunctionValue(id, zone, float)`。
-     * 该通道在 1.4.47 被禁（「调用即 SIGSEGV」），但那个结论很可能是误诊
-     * （当时 dock-contrast 截屏线程每秒在跑，正是后来证实的 SIGABRT 真凶；
-     *  且当时取证只有 maps 原文，无法归因）。
-     *
-     * ⚠️ 默认关闭。打开后若崩溃，熔断会自动停写，取证会给出真凶。
-     */
+    /** 是否允许通过 Customize 浮点通道写入温度；默认开启，崩溃保护会停止写入。 */
     fun tempCustomizeWriteEnabled(ctx: Context) = sp(ctx).getBoolean("temp_customize_write", true)
     fun setTempCustomizeWriteEnabled(ctx: Context, v: Boolean) =
         sp(ctx).edit().putBoolean("temp_customize_write", v).apply()
 
     /**
-     * ★★ v1.4.59：调温实体按键的 keycode。
+     * 调温实体按键的 keycode。
      *
      * 为什么需要：温度通道 `0x10060100` 在 CX11 上 `isFunctionSupported=notavailable`
      * （HAL 只开放通知、不开放写入，`CONTROL_CAR_CLIMATE` 又是 signature 级授不了），
@@ -341,23 +318,12 @@ object Prefs {
         sp(ctx).edit().putString("log_device_id", v).apply()
 
     // ---------------- 自动降级（安全模式阶梯） ----------------
-    /**
-     * 安全等级。连续崩溃时由 App 自动递增，用来做「远程二分定位」：
-     *  0 = 正常，全功能
-     *  1 = 无额外关闭项（状态浮窗已移除，保留该档以免后续等级错位）
-     *  2 = 再关闭「歌词悬浮窗」
-     *  3 = 再关闭「媒体接口（MediaSession / 通知使用权）」
-     *  4 = 再关闭「车控读取」，只留纯 UI
-     *
-     * 逻辑：只要上一次会话崩溃了且没活过 15 秒，等级就 +1；活过 15 秒则清零。
-     * 这样用户什么都不用做，App 会自己一步步退到「能跑」的配置，
-     * 而每一次崩溃都会把当时的等级随日志上传 —— 据此即可定位是哪一层导致的。
-     */
+    /** 连续崩溃保护等级：App 在上次会话未稳定运行时递增，稳定运行后清零。 */
     fun safeLevel(ctx: Context) = sp(ctx).getInt("safe_level", 0)
     fun setSafeLevel(ctx: Context, v: Int) =
         sp(ctx).edit().putInt("safe_level", v.coerceIn(0, 4)).apply()
 
-    /** 当前 App 版本号（versionName），用于「版本变更 → 重置降级阶梯」判定 */
+    /** 当前 App 版本号（versionName）。 */
     fun appVersion(ctx: Context): String = runCatching {
         val pm = ctx.packageManager
         val info = if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -369,7 +335,7 @@ object Prefs {
         info.versionName ?: ""
     }.getOrElse { "" }
 
-    /** 上次运行的版本号。版本变更时重置降级阶梯，避免旧崩溃记录把新包直接压到最低档 */
+    /** 上次运行的版本号；版本变化时重置崩溃降级状态。 */
     fun lastVersion(ctx: Context) = sp(ctx).getString("last_version", "") ?: ""
     fun setLastVersion(ctx: Context, v: String) =
         sp(ctx).edit().putString("last_version", v).apply()
@@ -408,13 +374,8 @@ object Prefs {
         editPortable(ctx) { putString("app_drawer_apps_json", v) }
 
     /**
-     * ★ v1.4.97 #12：座椅记忆「当前在第几号位」的**本地记录**（1/2/3，0 = 还没选过）。
-     *
-     * 为什么需要：车机那两个通道（SEAT_POSITION_SAVE 0x2d400100 / SEAT_NUM 0x2d410f00）
-     * 在这台车上**全部读回 null**（日志实锤：4 个 zone 逐个试都读不到），
-     * 所以「座椅弹窗打开时哪个位置高亮」永远判不出来。
-     * 现在：我们自己调用过哪个记忆位就记下来，下次打开高亮它；
-     * 万一哪天车机通道能读到了，以车机读到的为准（见 [VehicleController.readSeatMemoryIndex]）。
+     * 座椅记忆位置的本地记录（1/2/3，0 表示尚无记录），供车机通道无有效读数时显示。
+     * 车机通道读数有效时优先使用车机值（见 [VehicleController.readSeatMemoryIndex]）。
      */
     fun seatMemoryIndex(ctx: Context) = sp(ctx).getInt("seat_memory_index", 0)
     fun setSeatMemoryIndex(ctx: Context, v: Int) =
@@ -438,7 +399,7 @@ object Prefs {
     fun setMusicScrollHoldMs(ctx: Context, v: Long) =
         editPortable(ctx) { putLong("music_scroll_hold_ms", v.coerceIn(0L, MUSIC_SCROLL_HOLD_MAX_MS)) }
 
-    // ---------------- 底部上滑临时显示 Dock（v1.4.73） ----------------
+    // ---------------- 底部上滑临时显示 Dock ----------------
     /**
      * Dock 被「打开时隐藏名单」里的应用藏起来后，从屏幕底部往上滑 → 临时显示 Dock
      * 若干毫秒 → 自动再藏起来。

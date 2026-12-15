@@ -13,7 +13,7 @@ import com.car.dockbar.util.Logx
 import com.car.dockbar.vehicle.VehicleController
 
 /**
- * 座椅弹窗 —— 点击 Dock「座椅」按钮弹出（不再进座椅设置 App）。
+ * 座椅弹窗由 Dock「座椅」按钮打开。
  *
  * 布局：
  *  第一行：座椅记忆位置 1 / 2 / 3（图标加数字，按实际读回位置高亮）
@@ -54,11 +54,7 @@ class SeatPopup(private val ctx: Context) {
 
     fun show(anchor: View? = null) {
         main.post {
-            // ★★ v1.4.67：抑制「同一手势的收尾」。
-            //   弹窗带 FLAG_NOT_TOUCH_MODAL：点 Dock 图标时，down 让弹窗收到
-            //   ACTION_OUTSIDE 而关闭，up 却照样落到图标上再触发一次 show()。
-            //   不压制的话 = 弹窗关了又立刻弹回来，表现为「再点图标关不掉」。
-            //   （原先只有 HvacControlPopup 做了这个压制，其余弹窗都漏了。）
+            // 点外关闭后抑制同一手势的收尾事件再次打开弹窗。
             if (DockPopupChrome.shouldSuppressShow()) return@post
             if (content != null) {
                 resetTimer()
@@ -237,8 +233,7 @@ class SeatPopup(private val ctx: Context) {
 
 
     private fun render(st: VehicleController.State) {
-        // ★ 座椅记忆按钮：读出当前位置就高亮它；读不到才全部普通色
-        //   （旧实现只能「点了才亮 1.5 秒」，看不出当前究竟在哪个位置）
+        // 座椅记忆按钮按当前读取位置高亮；位置未知时全部显示普通色。
         val cur = currentSeat
         seatButtons.forEachIndexed { i, btn -> btn.setActive(cur != null && cur == i + 1) }
 

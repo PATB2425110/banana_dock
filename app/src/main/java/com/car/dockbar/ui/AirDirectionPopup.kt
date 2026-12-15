@@ -50,11 +50,7 @@ class AirDirectionPopup(private val ctx: Context) {
      */
     fun show(anchor: View? = null) {
         main.post {
-            // ★★ v1.4.67：抑制「同一手势的收尾」。
-            //   弹窗带 FLAG_NOT_TOUCH_MODAL：点 Dock 图标时，down 让弹窗收到
-            //   ACTION_OUTSIDE 而关闭，up 却照样落到图标上再触发一次 show()。
-            //   不压制的话 = 弹窗关了又立刻弹回来，表现为「再点图标关不掉」。
-            //   （原先只有 HvacControlPopup 做了这个压制，其余弹窗都漏了。）
+            // 点外关闭后抑制同一手势的收尾事件再次打开弹窗。
             if (DockPopupChrome.shouldSuppressShow()) return@post
             if (content != null) {
                 resetTimer()

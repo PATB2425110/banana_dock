@@ -11,7 +11,7 @@ import com.car.dockbar.util.Logx
  * 显示和写入都用 AudioManager 的流索引，与系统同一套数字。
  * DCY11 日志里媒体流 3、导航流 15 的上限都是 39。
  * 电话通道最低保持为 1；语音通道使用厂商流 11。
- * 不再加减 5：界面 0 写入 0，界面 15 写入 15。
+ * 显示值与系统流索引一致，例如界面 0 写入 0、界面 15 写入 15。
  */
 object CabinVolume {
 
@@ -76,7 +76,7 @@ object CabinVolume {
         write(ctx, channel, (now.value + delta).coerceIn(0, now.max))
     }
 
-    /** [shown] 直接写入同号的流索引，不再加 5。 */
+    /** 将 [shown] 作为系统流索引写入。 */
     fun write(ctx: Context, channel: Channel, shown: Int): Int {
         val max = streamMax(ctx, channel)
         val written = clamp(channel, shown, max)
