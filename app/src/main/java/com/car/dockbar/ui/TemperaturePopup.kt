@@ -539,8 +539,7 @@ class TemperaturePopup(
     }
 
     fun destroy() {
-        main.removeCallbacks(dismissRunnable)
-        main.removeCallbacks(refreshRunnable)
+        main.removeCallbacksAndMessages(null)
         val box = content
         content = null
         params = null

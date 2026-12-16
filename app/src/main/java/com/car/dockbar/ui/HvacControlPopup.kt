@@ -216,13 +216,14 @@ class HvacControlPopup(private val ctx: Context) {
         }
     }
 
-    /** 服务销毁时调用，立刻清掉窗口，避免泄漏 */
+    /** 取消待打开的弹窗并立即移除窗口。 */
     fun destroy() {
-        main.removeCallbacks(dismissRunnable)
+        main.removeCallbacksAndMessages(null)
         val box = content
         content = null
         params = null
         if (box != null) {
+            box.animate().cancel()
             VehicleController.removeListener(listener)
             runCatching { wm?.removeViewImmediate(box) }
         }

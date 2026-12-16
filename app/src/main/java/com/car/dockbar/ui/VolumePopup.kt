@@ -20,6 +20,7 @@ import com.car.dockbar.R
 import com.car.dockbar.media.CabinVolume
 import com.car.dockbar.media.VolumeEvents
 import com.car.dockbar.util.Logx
+import com.car.dockbar.util.Prefs
 
 /**
  * 音量面板。窗口规范和空调控制弹窗一致：贴着触发图标、点外面关闭、无关闭按钮、超时收起。
@@ -82,12 +83,14 @@ class VolumePopup(private val ctx: Context) {
     }
 
     fun destroy() {
-        main.removeCallbacks(dismissRunnable)
-        main.removeCallbacks(refreshRunnable)
+        main.removeCallbacksAndMessages(null)
         VolumeEvents.removeListener(volumeListener)
         val box = content
         content = null
-        if (box != null) runCatching { wm?.removeViewImmediate(box) }
+        if (box != null) {
+            box.animate().cancel()
+            runCatching { wm?.removeViewImmediate(box) }
+        }
     }
 
     private fun buildAndShow(anchor: View?) {
@@ -126,7 +129,7 @@ class VolumePopup(private val ctx: Context) {
             gravity = Gravity.CENTER_HORIZONTAL
         }
         box.addView(ImageView(ctx).apply {
-            setImageResource(iconFor(channel))
+            setImageResource(Prefs.dockIconTheme(ctx).drawable(iconFor(channel)))
             setColorFilter(DockPopupStyle.text)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "${channel.title}音量"

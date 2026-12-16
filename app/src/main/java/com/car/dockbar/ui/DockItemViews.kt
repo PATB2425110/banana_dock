@@ -39,6 +39,7 @@ class DockIconView @JvmOverloads constructor(
     private val inactiveAlpha: Float = 1f
 ) : FrameLayout(context) {
 
+    private val iconTheme = Prefs.dockIconTheme(context)
     private var palette = DockBarPalette.DEFAULT
 
     val image = ImageView(context)
@@ -51,7 +52,7 @@ class DockIconView @JvmOverloads constructor(
         image.layoutParams = LayoutParams(iconPx, iconPx, Gravity.CENTER)
         image.scaleType = ImageView.ScaleType.FIT_CENTER
         addView(image)
-        if (iconRes != 0) image.setImageResource(iconRes)
+        if (iconRes != 0) image.setImageResource(iconTheme.drawable(iconRes))
         setBackgroundResource(R.drawable.bg_item_press)
         isClickable = true
         isFocusable = false
@@ -60,7 +61,7 @@ class DockIconView @JvmOverloads constructor(
 
     fun setIcon(@DrawableRes res: Int) {
         custom = false
-        image.setImageResource(res)
+        image.setImageResource(iconTheme.drawable(res))
         applyTint()
     }
 
@@ -367,7 +368,7 @@ class DockMusicView @JvmOverloads constructor(
                 Gravity.CENTER
             )
         )
-        noteOverlay.setImageResource(R.drawable.ic_music_note)
+        noteOverlay.setImageResource(Prefs.dockIconTheme(context).drawable(R.drawable.ic_music_note))
         addView(albumFrame, LayoutParams(albumSize, albumSize).apply {
             marginEnd = (9 * iconScale).toInt()
         })

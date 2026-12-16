@@ -2,6 +2,7 @@ package com.car.dockbar.ui
 
 import com.car.dockbar.dock.airDirectionIcon
 import com.car.dockbar.dock.DockCatalog
+import com.car.dockbar.dock.DockIconTheme
 import com.car.dockbar.dock.DockMetrics
 import com.car.dockbar.dock.DockSnapshot
 import com.car.dockbar.dock.DockSnapshots
@@ -85,6 +86,7 @@ class DockOverlayService : Service() {
         const val ACTION_STOP = "com.car.dockbar.action.STOP"
         /** 图标管理页改完条目后发这个广播 */
         const val ACTION_ENTRIES_CHANGED = "com.car.dockbar.action.ENTRIES_CHANGED"
+        internal const val ACTION_ICON_THEME_CHANGED = "com.car.dockbar.action.ICON_THEME_CHANGED"
         /** 「打开时隐藏 Dock 的应用名单」改动后发这个广播，服务立刻按当前前台应用重算 */
         const val ACTION_APPS_CHANGED = "com.car.dockbar.action.APPS_CHANGED"
         private const val ACTION_SELECT_DOCK = "com.car.dockbar.action.SELECT_DOCK"
@@ -165,6 +167,7 @@ class DockOverlayService : Service() {
 
     // --- 各控件引用（同一控件可能被用户重复添加，用列表保存） ---
     private val mountedEntries = mutableListOf<MountedEntry>()
+    private var mountedIconTheme = DockIconTheme.SOLID
     private var lastBoundSnapshot: DockSnapshot? = null
     private val mediaLevelListener: (Int) -> Unit = { _ ->
         main.post { rebind() }
@@ -561,6 +564,22 @@ class DockOverlayService : Service() {
         viewAttached = false
         root = null
         clearBindings()
+        closeDockPopups()
+        statusLabel?.destroy()
+        statusLabel = null
+        stateMachine?.dispose()
+        stateMachine = null
+        ForegroundTracker.listener = null
+        ForegroundTracker.windowStateListener = null
+    }
+
+    private fun clearBindings() {
+        mountedEntries.clear()
+        lastBoundSnapshot = null
+        animating = false
+    }
+
+    private fun closeDockPopups() {
         hvacPop?.destroy()
         hvacPop = null
         airDirPop?.destroy()
@@ -575,18 +594,6 @@ class DockOverlayService : Service() {
         seatClimatePopup = null
         volumePop?.destroy()
         volumePop = null
-        statusLabel?.destroy()
-        statusLabel = null
-        stateMachine?.dispose()
-        stateMachine = null
-        ForegroundTracker.listener = null
-        ForegroundTracker.windowStateListener = null
-    }
-
-    private fun clearBindings() {
-        mountedEntries.clear()
-        lastBoundSnapshot = null
-        animating = false
     }
 
     private fun canDrawOverlay(): Boolean =
@@ -688,6 +695,7 @@ class DockOverlayService : Service() {
     }
 
     private fun populateDock(layout: DockLayout) {
+        mountedIconTheme = Prefs.dockIconTheme(this)
         layout.applyAppearance(onSystemHome = onSystemHome())
         val host = ServiceDockHost()
         val iconPx = DockMetrics.iconSizePx(this)
@@ -704,16 +712,24 @@ class DockOverlayService : Service() {
         Logx.d("Dock 条目数：${entries.size}（含自定义应用）")
     }
 
+    private fun rebuildDockContent(layout: DockLayout) {
+        if (mountedIconTheme != Prefs.dockIconTheme(this)) {
+            closeDockPopups()
+            stateMachine?.onUserIdle()
+        }
+        layout.removeAllViews()
+        mountedEntries.clear()
+        lastBoundSnapshot = null
+        populateDock(layout)
+        rebind()
+    }
+
     private fun applyImportedConfig(groups: Set<BackupGroup>) {
         val layout = root ?: return
         if (BackupGroup.LAYOUT in groups || BackupGroup.APPEARANCE in groups) {
             // 保留既有窗口和显隐状态，只重建配置相关的视图。
-            layout.removeAllViews()
-            mountedEntries.clear()
-            lastBoundSnapshot = null
             darkText = !initialLightBackground(this)
-            populateDock(layout)
-            rebind()
+            rebuildDockContent(layout)
         }
         if (BackupGroup.LAYOUT in groups || BackupGroup.APPEARANCE in groups || BackupGroup.QUICK_APPS in groups) {
             appDrawerPop?.destroy()
@@ -1421,6 +1437,9 @@ class DockOverlayService : Service() {
             override fun onReceive(c: Context?, i: Intent?) {
                 when (i?.action) {
                     ACTION_RELOAD, ACTION_ENTRIES_CHANGED -> reload()
+                    ACTION_ICON_THEME_CHANGED -> if (mountedIconTheme != Prefs.dockIconTheme(this@DockOverlayService)) {
+                        root?.let(::rebuildDockContent)
+                    }
                     ACTION_APPS_CHANGED -> main.post { applyKeepShownForForeground() }
                     Intent.ACTION_SCREEN_ON -> main.post {
                         runCatching { VehicleController.refresh(this@DockOverlayService) }
@@ -1432,6 +1451,7 @@ class DockOverlayService : Service() {
         val f = IntentFilter().apply {
             addAction(ACTION_RELOAD)
             addAction(ACTION_ENTRIES_CHANGED)
+            addAction(ACTION_ICON_THEME_CHANGED)
             addAction(ACTION_APPS_CHANGED)
             addAction(Intent.ACTION_SCREEN_ON)
         }

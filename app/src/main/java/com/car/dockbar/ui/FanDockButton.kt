@@ -7,13 +7,18 @@ import android.view.View
 import androidx.core.content.ContextCompat
 import com.car.dockbar.R
 import com.car.dockbar.dock.DockMetrics
+import com.car.dockbar.util.Prefs
 
 /** 风量组合的中间触控区；整组图形与角标一起缩放，不侵占两侧箭头。 */
 internal class FanDockButton(context: Context, private val iconPx: Int) : View(context) {
-    private val fan = requireNotNull(ContextCompat.getDrawable(context, R.drawable.ic_dock_fan)).mutate().apply {
+    private val fan = requireNotNull(ContextCompat.getDrawable(
+        context, Prefs.dockIconTheme(context).drawable(R.drawable.ic_dock_fan),
+    )).mutate().apply {
         setBounds(0, 0, 64, 64)
     }
-    private val autoMark = requireNotNull(ContextCompat.getDrawable(context, R.drawable.ic_dock_fan_auto_mark)).mutate().apply {
+    private val autoMark = requireNotNull(ContextCompat.getDrawable(
+        context, Prefs.dockIconTheme(context).drawable(R.drawable.ic_dock_fan_auto_mark),
+    )).mutate().apply {
         setBounds(0, 0, 64, 64)
     }
     private val number = Paint(Paint.ANTI_ALIAS_FLAG).apply {

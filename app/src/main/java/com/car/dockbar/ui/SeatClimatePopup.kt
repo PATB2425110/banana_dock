@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.car.dockbar.R
 import com.car.dockbar.util.Logx
+import com.car.dockbar.util.Prefs
 import com.car.dockbar.vehicle.VehicleController
 
 /** 主副驾各一列：加热三至一档、关闭、通风一至三档；点击直接选择同侧档位。 */
@@ -90,6 +91,7 @@ class SeatClimatePopup(private val ctx: Context) {
         ).apply { bottomMargin = dp(4) })
         val buttonHeight = dp(44)
         val iconSize = DockPopupStyle.iconSizePx(ctx, buttonHeight)
+        val iconTheme = Prefs.dockIconTheme(ctx)
         for (row in ICONS.indices) {
             val heating = row < 3
             val level = when {
@@ -98,7 +100,7 @@ class SeatClimatePopup(private val ctx: Context) {
                 else -> row - 3
             }
             val image = ImageView(ctx).apply {
-                setImageResource(ICONS[row])
+                setImageResource(iconTheme.drawable(ICONS[row]))
                 scaleType = ImageView.ScaleType.FIT_CENTER
             }
             val button = FrameLayout(ctx).apply {

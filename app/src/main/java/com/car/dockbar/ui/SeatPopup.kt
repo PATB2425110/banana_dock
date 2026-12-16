@@ -304,7 +304,7 @@ class SeatPopup(private val ctx: Context) {
     }
 
     fun destroy() {
-        main.removeCallbacks(dismissRunnable)
+        main.removeCallbacksAndMessages(null)
         val box = content
         content = null
         params = null

@@ -14,6 +14,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import com.car.dockbar.R
+import com.car.dockbar.util.Prefs
 import kotlin.math.roundToInt
 
 /** 槽位视觉相同，点击与保存仍分别属于弹窗和图标管理页。 */
@@ -49,7 +50,7 @@ internal object AppDrawerSlotStyle {
     }
 
     fun emptyIcon(view: ImageView, sizePx: Int, color: Int) = with(view) {
-        setImageResource(R.drawable.ic_dock_apps)
+        setImageResource(Prefs.dockIconTheme(context).drawable(R.drawable.ic_dock_apps))
         setColorFilter(color)
         val pad = (sizePx * 0.19f).roundToInt()
         setPadding(pad, pad, pad, pad)

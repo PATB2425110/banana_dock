@@ -3,12 +3,14 @@ package com.car.dockbar.util
 import android.content.Context
 import android.content.SharedPreferences
 import com.car.dockbar.config.VehicleChannels.AC_MAX_KEY
+import com.car.dockbar.dock.DockIconTheme
 
 /**
  * 全部用户配置集中在这里，键名稳定，方便车机上直接改 XML 或用调试页改。
  */
 object Prefs {
     private const val NAME = "dock_prefs"
+    internal const val DOCK_ICON_THEME_KEY = "dock_icon_theme"
 
     fun sp(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(NAME, Context.MODE_PRIVATE)
@@ -72,6 +74,12 @@ object Prefs {
     /** 图标缩放系数（独立于文字） */
     fun iconScale(ctx: Context) = sp(ctx).getFloat("icon_scale", 1f)
     fun setIconScale(ctx: Context, v: Float) = editPortable(ctx) { putFloat("icon_scale", v) }
+
+    internal fun dockIconTheme(ctx: Context): DockIconTheme =
+        DockIconTheme.fromId(sp(ctx).getString(DOCK_ICON_THEME_KEY, null)) ?: DockIconTheme.SOLID
+
+    internal fun setDockIconTheme(ctx: Context, theme: DockIconTheme) =
+        editPortable(ctx) { putString(DOCK_ICON_THEME_KEY, theme.id) }
 
     /** 文字缩放系数（独立于图标） */
     fun textScale(ctx: Context) = sp(ctx).getFloat("text_scale", 1f)

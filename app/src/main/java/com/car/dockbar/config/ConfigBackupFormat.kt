@@ -2,6 +2,7 @@ package com.car.dockbar.config
 
 import android.util.JsonReader
 import android.util.JsonToken
+import com.car.dockbar.dock.DockIconTheme
 import com.car.dockbar.util.Prefs
 import org.json.JSONArray
 import org.json.JSONObject
@@ -80,6 +81,8 @@ internal object ConfigBackupFormat {
         percent(appearance, "overlayGrayLevel", "overlay_gray_level", "叠层灰度", 50),
         percent(appearance, "overlayTransparency", "overlay_transparency", "叠层透明度", 50),
         scale("iconScale", "icon_scale", "图标缩放"),
+        Field(appearance, "dockIconTheme", Prefs.DOCK_ICON_THEME_KEY, "Dock 图标主题",
+            DockIconTheme.SOLID.id, { DockIconTheme.fromId(it as? String)?.id }),
         scale("textScale", "text_scale", "文字缩放"),
         bool(appearance, "showSeparators", "show_separators", "显示分隔线", true),
         millis(interaction, "longPressDelayMs", "dock_long_press_delay_ms", "长按延迟", 350L,
