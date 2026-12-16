@@ -122,7 +122,7 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
 
     private fun setPosition(view: TemperatureStatusView, layout: WindowManager.LayoutParams) {
         val clockWidth = clockPaint.measureText("23:59").toInt()
-        layout.x = view.measuredWidth / 2 + clockWidth / 2 + dp(20)
+        layout.x = view.measuredWidth / 2 + clockWidth / 2 + dp(20) + TEMPERATURE_OFFSET_X_PX
         layout.y = 0
         layout.height = statusBarHeightPx()
     }
@@ -204,8 +204,9 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
             super.onDraw(canvas)
             clockPaint.getFontMetrics(clockMetrics)
             textPaint.getFontMetrics(textMetrics)
-            // 与居中时钟共用基线；温度放大后仍保持同一垂直位置。
-            val baseline = height / 2f - (clockMetrics.ascent + clockMetrics.descent) / 2f
+            // 以时钟基线为锚点，按实车截图校准温度与图标的垂直位置。
+            val baseline = height / 2f - (clockMetrics.ascent + clockMetrics.descent) / 2f +
+                TEMPERATURE_OFFSET_Y_PX
             val iconCenterY = baseline + (textMetrics.ascent + textMetrics.descent) / 2f
             var x = sidePadding
             drawSun(canvas, x + iconSize / 2f, iconCenterY)
@@ -253,5 +254,8 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
     }
     private companion object {
         const val CLOCK_TEXT_SIZE_PX = 32f
+        // 实车原始截图的像素偏移不随屏幕密度缩放。
+        const val TEMPERATURE_OFFSET_X_PX = 24
+        const val TEMPERATURE_OFFSET_Y_PX = -3f
     }
 }
