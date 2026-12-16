@@ -10,7 +10,6 @@ import java.io.BufferedOutputStream
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileNotFoundException
-import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -26,7 +25,7 @@ internal object DiagnosticLogExporter {
     data class Result(val success: Boolean, val message: String)
 
     @Synchronized
-    fun export(context: Context, destination: Uri): Result {
+    fun export(context: Context, directory: Uri, displayName: String): Result {
         val appContext = context.applicationContext
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         var work: File? = null
@@ -63,9 +62,9 @@ internal object DiagnosticLogExporter {
                 }
                 writeEntry(zip, "metadata.txt") { it.write(buildMetadata(appContext, stamp, coverage, hasEvicted, missing)) }
             }
-            val output = appContext.contentResolver.openOutputStream(destination, "w")
-                ?: throw IOException("系统未提供文档写入流")
-            output.use { archive.inputStream().use { input -> input.copyTo(it) } }
+            DocumentTreeWriter.write(appContext, directory, displayName, "application/zip") { output ->
+                archive.inputStream().use { input -> input.copyTo(output) }
+            }
             Result(true, "导出完成")
         } catch (t: Throwable) {
             Logx.e("诊断日志导出失败", t)

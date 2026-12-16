@@ -70,8 +70,9 @@ internal class ConfigBackupSettingsPage(activity: MainActivity, root: LinearLayo
         val action = button("导出所选配置") {
             session.pendingExport = session.exportGroups.toSet()
             val timestamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+            session.pendingExportName = "${ConfigBackupFormat.ID}-$timestamp.json"
             Logx.d("配置导出：打开保存位置选择器")
-            launchPicker { activity.configExport.launch("${ConfigBackupFormat.ID}-$timestamp.json") }
+            launchPicker { activity.configExport.launch(null) }
         }.apply { isEnabled = session.exportGroups.isNotEmpty() }
         val firstOptions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val secondOptions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -116,6 +117,7 @@ internal class ConfigBackupSettingsPage(activity: MainActivity, root: LinearLayo
             action()
         } catch (_: ActivityNotFoundException) {
             session.pendingExport = null
+            session.pendingExportName = null
             session.pickerFailed()
         }
     }

@@ -10,6 +10,7 @@ import androidx.lifecycle.MutableLiveData
 import com.car.dockbar.config.BackupGroup
 import com.car.dockbar.config.ConfigBackupException
 import com.car.dockbar.config.ConfigBackupStore
+import com.car.dockbar.util.DocumentTreeWriter
 import com.car.dockbar.util.Logx
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -48,6 +49,7 @@ internal class ConfigBackupSession(app: Application) : AndroidViewModel(app) {
     val writingPreferences: Boolean get() = (current.value as? State.Busy)?.writingPreferences == true
     val exportGroups = BackupGroup.entries.toMutableSet()
     var pendingExport: Set<BackupGroup>? = null
+    var pendingExportName: String? = null
     private var cleared = false
 
     fun read(uri: Uri) = submit("正在读取配置…", "无法读取文件，请重新选择。") {
@@ -58,12 +60,14 @@ internal class ConfigBackupSession(app: Application) : AndroidViewModel(app) {
 
     fun write(uri: Uri?) {
         val groups = pendingExport
+        val name = pendingExportName
         pendingExport = null
+        pendingExportName = null
         if (uri == null) {
             Logx.d("配置导出：文件选择器未返回保存位置")
             return
         }
-        if (groups.isNullOrEmpty()) {
+        if (groups.isNullOrEmpty() || name.isNullOrEmpty()) {
             Logx.w("配置导出：已收到保存位置，但没有待导出的配置组")
             current.value = State.Ready("请重新选择要导出的配置组。", store.hasRecovery())
             return
@@ -72,13 +76,8 @@ internal class ConfigBackupSession(app: Application) : AndroidViewModel(app) {
         submit("正在导出配置…", "写入文件失败。目标文件可能不完整，请选择可写位置重新导出。") {
             try {
                 val data = store.export(groups)
-                Logx.d("配置导出：已生成 ${data.size} 字节，正在打开目标文件")
-                // 与诊断 ZIP 一样用通用写入模式，兼容只支持 w 的文档提供器。
-                val stream = resolver.openOutputStream(uri, "w") ?: throw IOException("系统未提供文档写入流")
-                stream.use {
-                    Logx.d("配置导出：目标文件已打开，正在写入")
-                    it.write(data)
-                }
+                Logx.d("配置导出：已生成 ${data.size} 字节，正在写入目标文件")
+                DocumentTreeWriter.write(getApplication(), uri, name, "application/json") { it.write(data) }
                 Logx.d("配置导出：写入完成（${data.size} 字节）")
                 State.Ready("配置已导出。", store.hasRecovery())
             } catch (e: Exception) {

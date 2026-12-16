@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Outline
-import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -31,6 +30,8 @@ class MainActivity : AppCompatActivity() {
         private const val STATE_SECTION = "settings_section"
         private const val STATE_BACKUP_GROUPS = "pending_backup_groups"
         private const val STATE_EXPORT_SELECTION = "backup_export_selection"
+        private const val STATE_EXPORT_NAME = "pending_export_name"
+        private const val STATE_DIAGNOSTIC_NAME = "pending_diagnostic_name"
         const val EXTRA_SECTION = "section"
         const val SECTION_OVERLAY = "overlay"
         const val SECTION_APPEARANCE = "appearance"
@@ -72,20 +73,17 @@ class MainActivity : AppCompatActivity() {
     private var currentPage = SECTION_OVERLAY
     internal val runtime = SettingsRuntime(this, ::refreshRuntimeStatus)
     internal var settingsCrashReport: String? = null
-    internal val diagnosticExport = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+    internal val diagnosticExport = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val page = if (uri != null) pages.requirePage(SECTION_LOGS) else pages.createdPage(SECTION_LOGS)
         (page as? LogsSettingsPage)?.onExportResult(uri)
     }
     private val configBackupModel = lazy { ViewModelProvider(this)[ConfigBackupSession::class.java] }
     internal val configBackup by configBackupModel
+    internal var pendingDiagnosticExportName: String? = null
     internal val configImport = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) configBackup.read(uri)
     }
-    internal val configExport = registerForActivityResult(
-        ActivityResultContracts.CreateDocument(
-            if (Build.VERSION.SDK_INT == Build.VERSION_CODES.P) "application/octet-stream" else "application/json",
-        ),
-    ) { uri ->
+    internal val configExport = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         configBackup.write(uri)
     }
     private val configBackupListener: (Set<BackupGroup>) -> Unit = { groups ->
@@ -139,6 +137,8 @@ class MainActivity : AppCompatActivity() {
         savedInstanceState?.getStringArrayList(STATE_BACKUP_GROUPS)?.let { ids ->
             configBackup.pendingExport = BackupGroup.entries.filterTo(mutableSetOf()) { it.id in ids }
         }
+        savedInstanceState?.getString(STATE_EXPORT_NAME)?.let { configBackup.pendingExportName = it }
+        pendingDiagnosticExportName = savedInstanceState?.getString(STATE_DIAGNOSTIC_NAME)
         savedInstanceState?.getStringArrayList(STATE_EXPORT_SELECTION)?.let { ids ->
             configBackup.exportGroups.clear()
             BackupGroup.entries.filterTo(configBackup.exportGroups) { it.id in ids }
@@ -165,7 +165,9 @@ class MainActivity : AppCompatActivity() {
             configBackup.pendingExport?.let { groups ->
                 outState.putStringArrayList(STATE_BACKUP_GROUPS, groups.mapTo(ArrayList()) { it.id })
             }
+            configBackup.pendingExportName?.let { outState.putString(STATE_EXPORT_NAME, it) }
         }
+        pendingDiagnosticExportName?.let { outState.putString(STATE_DIAGNOSTIC_NAME, it) }
         super.onSaveInstanceState(outState)
     }
 

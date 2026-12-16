@@ -120,7 +120,9 @@ internal class LogsSettingsPage(activity: MainActivity, root: LinearLayout) :
     }
 
     internal fun onExportResult(uri: Uri?) {
-        if (uri == null) exportButton?.let { setActionEnabled(it, true) } else startExport(uri)
+        val name = activity.pendingDiagnosticExportName
+        activity.pendingDiagnosticExportName = null
+        if (uri == null || name == null) exportButton?.let { setActionEnabled(it, true) } else startExport(uri, name)
     }
 
     /** 页面销毁后，后台任务不得再向旧页面的更新队列添加任务。 */
@@ -598,12 +600,14 @@ internal class LogsSettingsPage(activity: MainActivity, root: LinearLayout) :
             setActionEnabled(btn, false)
             AlertDialog.Builder(activity)
                 .setTitle("导出诊断与运行日志")
-                .setMessage("日志可能包含应用名/包名、媒体信息及设备诊断信息，请仅交给可信分析者。选择保存位置不会自动分享或上传。")
+                .setMessage("日志可能包含应用名/包名、媒体信息及设备诊断信息，请仅交给可信分析者。选择文件夹后写入该位置，不会自动分享或上传。")
                 .setPositiveButton("选择保存位置") { _, _ ->
                     val name = "banana-dock-diagnostics-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())}.zip"
+                    activity.pendingDiagnosticExportName = name
                     try {
-                        activity.diagnosticExport.launch(name)
+                        activity.diagnosticExport.launch(null)
                     } catch (e: Exception) {
+                        activity.pendingDiagnosticExportName = null
                         setActionEnabled(btn, true)
                         Logx.e("无法打开日志保存位置", e)
                         toastOnce("无法打开保存位置：${e.javaClass.simpleName}")
@@ -619,13 +623,13 @@ internal class LogsSettingsPage(activity: MainActivity, root: LinearLayout) :
         }
     }
 
-    private fun startExport(uri: Uri) {
+    private fun startExport(uri: Uri, displayName: String) {
         if (exportRunning) return
         exportRunning = true
         val appContext = applicationContext
         val pageRef = java.lang.ref.WeakReference(this)
         Thread {
-            val result = DiagnosticLogExporter.export(appContext, uri)
+            val result = DiagnosticLogExporter.export(appContext, uri, displayName)
             val page = pageRef.get() ?: return@Thread
             synchronized(page.callbackLock) {
                 if (page.destroyed) return@Thread
