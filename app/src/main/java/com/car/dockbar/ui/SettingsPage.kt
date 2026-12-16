@@ -242,6 +242,10 @@ abstract class SettingsPage(
         val now = System.currentTimeMillis()
         if (now - lastToastMs < 4000) return
         lastToastMs = now
+        toast(msg)
+    }
+
+    protected fun toast(msg: String) {
         runCatching { android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show() }
     }
 }

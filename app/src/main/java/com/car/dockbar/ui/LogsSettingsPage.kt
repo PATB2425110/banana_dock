@@ -636,7 +636,7 @@ internal class LogsSettingsPage(activity: MainActivity, root: LinearLayout) :
                 page.main.post {
                     page.exportRunning = false
                     page.exportButton?.let { page.setActionEnabled(it, true) }
-                    page.toastOnce(result.message)
+                    if (result.success) page.toast(result.message) else page.toastOnce(result.message)
                 }
             }
         }.apply { isDaemon = true; name = "diagnostic-export" }.start()

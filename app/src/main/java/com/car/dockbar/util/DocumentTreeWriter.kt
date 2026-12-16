@@ -11,9 +11,7 @@ import java.io.OutputStream
 /**
  * 把导出内容写入用户在系统文件选择器中选中的目录。
  *
- * Downloads 集合根目录的 createDocument 会先留下 0 字节文件，再把它登记成已完成下载，
- * 并阻塞等待媒体扫描（最多约 1 分钟）。子目录的文档 id 以 raw: 开头，不登记下载。
- * 根目录使用 raw: 绝对路径作为父文档，只创建真实文件。
+ * Downloads 集合根目录通过 raw 绝对路径创建文件，避免走 Downloads 文档提供器的集合文档创建路径。
  */
 internal object DocumentTreeWriter {
     private const val DOWNLOADS_AUTHORITY = "com.android.providers.downloads.documents"
@@ -47,6 +45,7 @@ internal object DocumentTreeWriter {
                 return createChild(resolver, treeUri, rawDownloadDirectoryId(), displayName, mimeType)
             } catch (error: Exception) {
                 Logx.w("Downloads 根目录按真实路径创建失败（${error.javaClass.simpleName}）")
+                throw IOException("Downloads 根目录无法按真实路径创建文件", error)
             }
         }
         return createChild(resolver, treeUri, treeDocId, displayName, mimeType)

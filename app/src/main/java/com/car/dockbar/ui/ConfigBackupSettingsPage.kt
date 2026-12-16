@@ -33,7 +33,7 @@ internal class ConfigBackupSettingsPage(activity: MainActivity, root: LinearLayo
             body.removeAllViews()
             when (state) {
                 is ConfigBackupSession.State.Ready -> {
-                    state.message?.let { if (it == ConfigBackupSession.EXPORT_DONE) toastOnce(it) }
+                    state.message?.let { if (it == ConfigBackupSession.EXPORT_DONE) toast(it) }
                     showActions(body, state)
                 }
                 is ConfigBackupSession.State.Busy -> body.addView(label(state.message, 16f).apply {
