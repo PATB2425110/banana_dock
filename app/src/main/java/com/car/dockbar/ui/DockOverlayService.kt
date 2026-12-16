@@ -169,6 +169,7 @@ class DockOverlayService : Service() {
     private var appDrawerPop: AppDrawerPopup? = null
     private var airQualityPop: TemperaturePopup? = null
     private var cabinTemperatureLabel: CabinTemperatureLabel? = null
+    private var cabinDynamicIsland: CabinDynamicIsland? = null
     private var seatPopup: SeatPopup? = null
     private var volumePop: VolumePopup? = null
 
@@ -420,6 +421,8 @@ class DockOverlayService : Service() {
         airQualityPop = null
         cabinTemperatureLabel?.hide()
         cabinTemperatureLabel = null
+        cabinDynamicIsland?.hide()
+        cabinDynamicIsland = null
         seatPopup?.destroy()
         seatPopup = null
         volumePop?.destroy()
@@ -471,6 +474,7 @@ class DockOverlayService : Service() {
         clearBindings()
         if (!canDrawOverlay()) {
             cabinTemperatureLabel?.hide()
+            cabinDynamicIsland?.hide()
             Logx.e("重载失败：没有悬浮窗权限")
             return
         }
@@ -1391,6 +1395,7 @@ class DockOverlayService : Service() {
             DockIconView.dimColor = if (darkText) 0x45FFFFFF else 0x45000000
         }
         cabinTemperatureLabel?.setTextColor(DockIconView.fgColor)
+        renderCabinTemperatureLabel()
     }
 
     /** 统一换色入口：只在实际背景跨越阈值时才动视图，避免临界背景来回闪 */
@@ -1494,14 +1499,37 @@ class DockOverlayService : Service() {
     // =====================================================================
 
     private fun renderCabinTemperatureLabel() {
-        if (!alive || !Prefs.showCabinTemperature(this) || !canDrawOverlay()) {
+        if (!alive || !canDrawOverlay()) {
             cabinTemperatureLabel?.hide()
+            cabinDynamicIsland?.hide()
             return
         }
-        val label = cabinTemperatureLabel ?: CabinTemperatureLabel(this, wm).also {
-            cabinTemperatureLabel = it
+        when (Prefs.cabinTempDisplayMode(this)) {
+            Prefs.CABIN_DISPLAY_LABEL -> {
+                cabinDynamicIsland?.hide()
+                val label = cabinTemperatureLabel ?: CabinTemperatureLabel(this, wm).also {
+                    cabinTemperatureLabel = it
+                }
+                label.show(CabinTemperatureLabel.readout(this))
+            }
+            Prefs.CABIN_DISPLAY_ISLAND -> {
+                cabinTemperatureLabel?.hide()
+                val island = cabinDynamicIsland ?: CabinDynamicIsland(this, wm).also {
+                    cabinDynamicIsland = it
+                }
+                val mi = MediaBridge.info
+                island.show(
+                    tempReadout = CabinTemperatureLabel.readout(this),
+                    isPlaying = mi.hasSession && mi.isPlaying,
+                    albumArt = mi.art,
+                    nightMode = Prefs.isNightMode(this)
+                )
+            }
+            else -> {
+                cabinTemperatureLabel?.hide()
+                cabinDynamicIsland?.hide()
+            }
         }
-        label.show(CabinTemperatureLabel.readout(this))
     }
 
     private fun bindVehicle(st: VehicleController.State) {
@@ -1585,6 +1613,7 @@ class DockOverlayService : Service() {
     // （v1.4.46：Dock 上方状态小字已全部移除——refreshLongPressLabel 连同触发点一并删除）
 
     private fun bindMedia(mi: MediaBridge.MediaInfo) {
+        renderCabinTemperatureLabel()
         if (musicViews.isEmpty()) return
         musicViews.forEach { m ->
             if (!mi.hasSession) m.renderEmpty()
@@ -1608,6 +1637,10 @@ class DockOverlayService : Service() {
                     Intent.ACTION_SCREEN_ON -> main.post {
                         runCatching { VehicleController.refresh(this@DockOverlayService) }
                         runCatching { MediaBridge.refresh(this@DockOverlayService) }
+                        cabinDynamicIsland?.refreshClock()
+                    }
+                    Intent.ACTION_TIME_TICK -> main.post {
+                        cabinDynamicIsland?.refreshClock()
                     }
                 }
             }
@@ -1618,6 +1651,7 @@ class DockOverlayService : Service() {
             addAction(ACTION_MUSIC_SEPARATORS_CHANGED)
             addAction(ACTION_APPS_CHANGED)
             addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_TIME_TICK)
         }
         // Android 13+ 必须显式声明接收器导出性；本广播全部是应用内目标，用 NOT_EXPORTED
         runCatching {

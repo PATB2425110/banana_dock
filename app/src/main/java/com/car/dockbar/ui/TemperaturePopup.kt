@@ -282,9 +282,9 @@ class TemperaturePopup(
                 render(VehicleController.state)
                 resetTimer()
             }
-            // ── [P06] 车内温度 ─────────────────────
+            // ── [P06] 车内温度（三态切换：温度灵动岛 / 车内温度显示 / 关闭温度显示） ──
             btnCabinTemp = funcBtn("车内温度") {
-                Prefs.setShowCabinTemperature(ctx, !Prefs.showCabinTemperature(ctx))
+                Prefs.cycleCabinTempDisplayMode(ctx)
                 renderCabinTemperature()
                 onCabinTemperatureDisplayChanged?.invoke()
                 resetTimer()
@@ -435,10 +435,14 @@ class TemperaturePopup(
 
     private fun renderCabinTemperature() {
         val button = btnCabinTemp ?: return
-        val on = Prefs.showCabinTemperature(ctx)
-        val title = "${CabinTemperatureLabel.readout(ctx)}${if (on) "" else " 关"}"
+        val mode = Prefs.cabinTempDisplayMode(ctx)
+        val title = when (mode) {
+            Prefs.CABIN_DISPLAY_ISLAND -> "温度灵动岛"
+            Prefs.CABIN_DISPLAY_LABEL -> CabinTemperatureLabel.readout(ctx)
+            else -> "关闭温度显示"
+        }
         if (button.text.toString() != title) button.text = title
-        button.setActive(on)
+        button.setActive(mode != Prefs.CABIN_DISPLAY_OFF)
     }
 
     /** 档位显示：超出可调范围显示 "--" */

@@ -98,9 +98,44 @@ object Prefs {
     fun syncTemp(ctx: Context) = sp(ctx).getBoolean("sync_temp", false)
     fun setSyncTemp(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("sync_temp", v).apply()
 
-    fun showCabinTemperature(ctx: Context) = sp(ctx).getBoolean("show_cabin_temperature", false)
+    const val CABIN_DISPLAY_OFF = 0
+    const val CABIN_DISPLAY_LABEL = 1
+    const val CABIN_DISPLAY_ISLAND = 2
+
+    fun cabinTempDisplayMode(ctx: Context): Int {
+        val prefs = sp(ctx)
+        if (prefs.contains("cabin_temp_display_mode")) {
+            return prefs.getInt("cabin_temp_display_mode", CABIN_DISPLAY_OFF)
+                .coerceIn(CABIN_DISPLAY_OFF, CABIN_DISPLAY_ISLAND)
+        }
+        return if (prefs.getBoolean("show_cabin_temperature", false)) {
+            CABIN_DISPLAY_LABEL
+        } else {
+            CABIN_DISPLAY_OFF
+        }
+    }
+
+    fun setCabinTempDisplayMode(ctx: Context, mode: Int) {
+        val clamped = mode.coerceIn(CABIN_DISPLAY_OFF, CABIN_DISPLAY_ISLAND)
+        sp(ctx).edit()
+            .putInt("cabin_temp_display_mode", clamped)
+            .putBoolean("show_cabin_temperature", clamped != CABIN_DISPLAY_OFF)
+            .apply()
+    }
+
+    fun cycleCabinTempDisplayMode(ctx: Context): Int {
+        val next = when (cabinTempDisplayMode(ctx)) {
+            CABIN_DISPLAY_OFF -> CABIN_DISPLAY_ISLAND
+            CABIN_DISPLAY_ISLAND -> CABIN_DISPLAY_LABEL
+            else -> CABIN_DISPLAY_OFF
+        }
+        setCabinTempDisplayMode(ctx, next)
+        return next
+    }
+
+    fun showCabinTemperature(ctx: Context) = cabinTempDisplayMode(ctx) == CABIN_DISPLAY_LABEL
     fun setShowCabinTemperature(ctx: Context, enabled: Boolean) =
-        sp(ctx).edit().putBoolean("show_cabin_temperature", enabled).apply()
+        setCabinTempDisplayMode(ctx, if (enabled) CABIN_DISPLAY_LABEL else CABIN_DISPLAY_OFF)
 
     // ---------------- 跳转入口 ----------------
     // ---- 跳转入口默认值：来自车机实测日志，用户可在配置页覆盖 ----
