@@ -162,7 +162,7 @@ https://28059b4b3e6a450db00a72ad75ea95a0.sg2.agentos-app.run/upload
 - `files/logs/native_crash.txt`、`native_crash.txt.err`
 - `files/last_crash.txt`
 - 「导出诊断 ZIP」通过系统文件选择器选择文件夹后写入。Downloads 集合根目录按该目录的真实路径创建文件，不把空文件登记成下载记录。ZIP 收录快照时刻的全部留存分片，以及白名单内的 native/abort 证据、最近 Java 崩溃归档、`HvacDiagnostics`、`HvacChannelEvidence` 和内存日志。`metadata.txt` 列出首末记录时间、容量淘汰状态和缺失项。导出期间快照引用的旧片可能暂占空间，读取完成后清理。
-- 导出副本会过滤运行日志中的 URL 查询凭据和 Authorization bearer 内容；不包含 SharedPreferences、上传队列、密钥或其他应用私有文件。日志可能包含应用名、包名、媒体和车控诊断信息，分享前需由用户自行确认接收者。保存器取消、启动失败或写入失败均不报告成功，临时文件在结束时清理。
+- 导出副本会过滤运行日志中的 URL 查询凭据和 Authorization bearer 内容；不包含 SharedPreferences、上传队列、密钥或其他应用私有文件。日志可能包含应用名、包名、媒体和车控诊断信息，分享前需由用户自行确认接收者。保存器取消、启动失败或写入失败均不报告成功。写入成功后提示「诊断日志已导出。」。临时文件在结束时清理。
 
 局域网接收脚本 [tools/log_server.py](../tools/log_server.py) 默认监听 `0.0.0.0:8080`，按天写入脚本所在目录下的 `log_server_logs/YYYY-MM-DD.jsonl`。
 

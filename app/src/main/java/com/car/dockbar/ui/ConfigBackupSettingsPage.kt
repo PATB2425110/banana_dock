@@ -32,7 +32,10 @@ internal class ConfigBackupSettingsPage(activity: MainActivity, root: LinearLayo
             activity.updateBackupNavigation(state is ConfigBackupSession.State.Busy && state.writingPreferences)
             body.removeAllViews()
             when (state) {
-                is ConfigBackupSession.State.Ready -> showActions(body, state)
+                is ConfigBackupSession.State.Ready -> {
+                    state.message?.let { if (it == ConfigBackupSession.EXPORT_DONE) toastOnce(it) }
+                    showActions(body, state)
+                }
                 is ConfigBackupSession.State.Busy -> body.addView(label(state.message, 16f).apply {
                     accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
                 }, params(18))

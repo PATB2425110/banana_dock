@@ -31,6 +31,10 @@ internal object ConfigBackupUpdates {
 }
 
 internal class ConfigBackupSession(app: Application) : AndroidViewModel(app) {
+    companion object {
+        const val EXPORT_DONE = "配置已导出。"
+    }
+
     sealed interface State {
         data class Ready(val message: String? = null, val recoveryAvailable: Boolean = false) : State
         data class Busy(val message: String, val writingPreferences: Boolean) : State
@@ -79,7 +83,7 @@ internal class ConfigBackupSession(app: Application) : AndroidViewModel(app) {
                 Logx.d("配置导出：已生成 ${data.size} 字节，正在写入目标文件")
                 DocumentTreeWriter.write(getApplication(), uri, name, "application/json") { it.write(data) }
                 Logx.d("配置导出：写入完成（${data.size} 字节）")
-                State.Ready("配置已导出。", store.hasRecovery())
+                State.Ready(EXPORT_DONE, store.hasRecovery())
             } catch (e: Exception) {
                 Logx.e("配置导出失败（${e.javaClass.simpleName}）")
                 throw e

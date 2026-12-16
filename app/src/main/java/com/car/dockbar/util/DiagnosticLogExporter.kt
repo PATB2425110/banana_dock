@@ -65,7 +65,7 @@ internal object DiagnosticLogExporter {
             DocumentTreeWriter.write(appContext, directory, displayName, "application/zip") { output ->
                 archive.inputStream().use { input -> input.copyTo(output) }
             }
-            Result(true, "导出完成")
+            Result(true, "诊断日志已导出。")
         } catch (t: Throwable) {
             Logx.e("诊断日志导出失败", t)
             Result(false, "导出失败：${t.javaClass.simpleName}；未生成完整日志包，目标文件可能不完整")
