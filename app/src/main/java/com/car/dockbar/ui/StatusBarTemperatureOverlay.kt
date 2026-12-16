@@ -2,10 +2,10 @@ package com.car.dockbar.ui
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.os.Handler
@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import com.car.dockbar.R
 import com.car.dockbar.util.Logx
 import com.car.dockbar.util.Prefs
 import com.car.dockbar.vehicle.VehicleController
@@ -156,7 +157,7 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
     private fun dp(value: Int): Int = (value * service.resources.displayMetrics.density).toInt()
 
     private inner class TemperatureStatusView(context: Context) : View(context) {
-        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
             color = Color.WHITE
             textSize = 28f * resources.displayMetrics.scaledDensity
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
@@ -164,16 +165,9 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
         }
         private val textMetrics = Paint.FontMetrics()
         private val clockMetrics = Paint.FontMetrics()
-        private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.STROKE
-            strokeWidth = dp(2).toFloat()
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-            setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
-        }
-        private val carPath = Path()
         private val iconSize = dp(22).toFloat()
+        private val outdoorIcon = loadIcon(R.drawable.ic_status_temperature_outdoor)
+        private val cabinIcon = loadIcon(R.drawable.ic_status_temperature_cabin)
         private val iconGap = dp(7).toFloat()
         private val groupGap = dp(18).toFloat()
         private val sidePadding = dp(3).toFloat()
@@ -209,47 +203,27 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
                 TEMPERATURE_OFFSET_Y_PX
             val iconCenterY = baseline + (textMetrics.ascent + textMetrics.descent) / 2f
             var x = sidePadding
-            drawSun(canvas, x + iconSize / 2f, iconCenterY)
+            drawIcon(canvas, outdoorIcon, x + iconSize / 2f, iconCenterY)
             x += iconSize + iconGap
             canvas.drawText(ambientText, x, baseline, textPaint)
             x += textPaint.measureText(ambientText) + groupGap
-            drawCar(canvas, x + iconSize / 2f, iconCenterY)
+            drawIcon(canvas, cabinIcon, x + iconSize / 2f, iconCenterY)
             x += iconSize + iconGap
             canvas.drawText(cabinText, x, baseline, textPaint)
         }
 
-        private fun drawSun(canvas: Canvas, cx: Float, cy: Float) {
-            val radius = dp(4).toFloat()
-            val diagonalStart = radius * 1.55f
-            val rayStart = dp(7).toFloat()
-            val rayEnd = dp(10).toFloat()
-            canvas.drawCircle(cx, cy, radius, iconPaint)
-            canvas.drawLine(cx, cy - rayStart, cx, cy - rayEnd, iconPaint)
-            canvas.drawLine(cx, cy + rayStart, cx, cy + rayEnd, iconPaint)
-            canvas.drawLine(cx - rayStart, cy, cx - rayEnd, cy, iconPaint)
-            canvas.drawLine(cx + rayStart, cy, cx + rayEnd, cy, iconPaint)
-            canvas.drawLine(cx - diagonalStart, cy - diagonalStart, cx - rayEnd, cy - rayEnd, iconPaint)
-            canvas.drawLine(cx + diagonalStart, cy - diagonalStart, cx + rayEnd, cy - rayEnd, iconPaint)
-            canvas.drawLine(cx - diagonalStart, cy + diagonalStart, cx - rayEnd, cy + rayEnd, iconPaint)
-            canvas.drawLine(cx + diagonalStart, cy + diagonalStart, cx + rayEnd, cy + rayEnd, iconPaint)
+        private fun loadIcon(resourceId: Int): Bitmap {
+            val drawable = requireNotNull(context.getDrawable(resourceId))
+            // 矢量只栅格化为透明度遮罩，图标与温度文字共用白色和阴影。
+            return Bitmap.createBitmap(drawable.intrinsicWidth, drawable.intrinsicHeight, Bitmap.Config.ALPHA_8).apply {
+                density = Bitmap.DENSITY_NONE
+                drawable.setBounds(0, 0, width, height)
+                drawable.draw(Canvas(this))
+            }
         }
 
-        private fun drawCar(canvas: Canvas, cx: Float, cy: Float) {
-            val halfWidth = iconSize / 2f
-            carPath.reset()
-            carPath.moveTo(cx - halfWidth, cy + iconSize * 0.16f)
-            carPath.lineTo(cx - halfWidth * 0.82f, cy - iconSize * 0.08f)
-            carPath.lineTo(cx - halfWidth * 0.42f, cy - iconSize * 0.34f)
-            carPath.lineTo(cx + halfWidth * 0.35f, cy - iconSize * 0.34f)
-            carPath.lineTo(cx + halfWidth * 0.78f, cy - iconSize * 0.04f)
-            carPath.lineTo(cx + halfWidth, cy + iconSize * 0.04f)
-            carPath.lineTo(cx + halfWidth, cy + iconSize * 0.25f)
-            carPath.lineTo(cx - halfWidth, cy + iconSize * 0.25f)
-            carPath.close()
-            canvas.drawPath(carPath, iconPaint)
-            val wheelRadius = dp(2).toFloat()
-            canvas.drawCircle(cx - halfWidth * 0.55f, cy + iconSize * 0.25f, wheelRadius, iconPaint)
-            canvas.drawCircle(cx + halfWidth * 0.55f, cy + iconSize * 0.25f, wheelRadius, iconPaint)
+        private fun drawIcon(canvas: Canvas, icon: Bitmap, centerX: Float, centerY: Float) {
+            canvas.drawBitmap(icon, centerX - icon.width / 2f, centerY - icon.height / 2f, textPaint)
         }
     }
     private companion object {
