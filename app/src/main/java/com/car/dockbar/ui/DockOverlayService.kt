@@ -1522,7 +1522,7 @@ class DockOverlayService : Service() {
                     tempReadout = CabinTemperatureLabel.readout(this),
                     isPlaying = mi.hasSession && mi.isPlaying,
                     albumArt = mi.art,
-                    nightMode = Prefs.isNightMode(this)
+                    nightMode = darkText || Prefs.isNightMode(this)
                 )
             }
             else -> {

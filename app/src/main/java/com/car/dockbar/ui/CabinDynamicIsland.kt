@@ -43,7 +43,7 @@ internal class CabinDynamicIsland(
         val view = islandView ?: IslandView(ctx).also { created ->
             val params = WindowManager.LayoutParams(
                 WINDOW_WIDTH_PX,
-                PILL_HEIGHT_PX.toInt(),
+                WINDOW_HEIGHT_PX,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -52,13 +52,9 @@ internal class CabinDynamicIsland(
             ).apply {
                 gravity = Gravity.TOP or Gravity.LEFT
                 x = WINDOW_LEFT_PX.toInt()
-                y = PILL_TOP_PX.toInt()
+                y = WINDOW_TOP_PX.toInt()
                 setTitle("Banana_Dock.CabinIsland")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setFitInsetsTypes(0)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    alpha = ctx.getSystemService(InputManager::class.java)
-                        ?.maximumObscuringOpacityForTouch ?: 0.8f
-                }
             }
             val added = runCatching { wm.addView(created, params) }
                 .onFailure { Logx.e("温度灵动岛：悬浮窗挂载失败", it) }
@@ -91,12 +87,12 @@ internal class CabinDynamicIsland(
             strokeWidth = 1f
         }
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            typeface = AppFont.bold(ctx)
+            typeface = AppFont.regular(ctx)
             textSize = TEXT_SIZE_PX
             color = Color.WHITE
         }
         private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            typeface = AppFont.bold(ctx)
+            typeface = AppFont.regular(ctx)
             textSize = TEXT_SIZE_PX
             color = Color.WHITE
         }
@@ -187,6 +183,12 @@ internal class CabinDynamicIsland(
 
             val h = PILL_HEIGHT_PX
             val r = PILL_RADIUS_PX
+            val sharedBaseline = TEXT_TOP_PX - WINDOW_TOP_PX - textBounds.top
+            val textCenterLocal = (TEXT_TOP_PX - WINDOW_TOP_PX) + textBounds.height() / 2f
+            val pillTop = textCenterLocal - h / 2f
+            val pillBottom = pillTop + h
+            val pillMidY = pillTop + r
+
             val clockLeftLocal = CLOCK_LEFT_PX - WINDOW_LEFT_PX
             val clockWidth = clockPaint.measureText(clockText)
             val tempStartLocal = clockLeftLocal + clockWidth + GAP_CLOCK_TO_TEMP_PX
@@ -200,42 +202,46 @@ internal class CabinDynamicIsland(
             val topBottomLeftX = lerp(idleLeftLocal + r, stockArcLeftLocal, t)
             val midLeftX = lerp(idleLeftLocal, stockArcLeftLocal + r, t)
 
-            // 1. Draw morphing pill (idle semi-transparent black -> playing green with concave left arc)
+            // 1. Draw morphing pill centered vertically on the text's position
             pillPath.reset()
-            pillPath.moveTo(topBottomLeftX, 0f)
-            pillPath.lineTo(rightEdgeLocal - r, 0f)
+            pillPath.moveTo(topBottomLeftX, pillTop)
+            pillPath.lineTo(rightEdgeLocal - r, pillTop)
             pillPath.arcTo(
                 rightEdgeLocal - 2f * r,
-                0f,
+                pillTop,
                 rightEdgeLocal,
-                h,
+                pillBottom,
                 -90f,
                 180f,
                 false
             )
-            pillPath.lineTo(topBottomLeftX, h)
+            pillPath.lineTo(topBottomLeftX, pillBottom)
             val ctrlX = lerp(topBottomLeftX, midLeftX, BEZIER_CIRCLE_KAPPA)
             val ctrlYOffset = r * BEZIER_CIRCLE_KAPPA
             pillPath.cubicTo(
                 ctrlX,
-                h,
+                pillBottom,
                 midLeftX,
-                r + ctrlYOffset,
+                pillMidY + ctrlYOffset,
                 midLeftX,
-                r
+                pillMidY
             )
             pillPath.cubicTo(
                 midLeftX,
-                r - ctrlYOffset,
+                pillMidY - ctrlYOffset,
                 ctrlX,
-                0f,
+                pillTop,
                 topBottomLeftX,
-                0f
+                pillTop
             )
             pillPath.close()
 
             val greenColor = if (nightMode) COLOR_GREEN_NIGHT else COLOR_GREEN_DAY
-            fillPaint.color = argbEvaluator.evaluate(t, COLOR_IDLE_BG, greenColor) as Int
+            fillPaint.color = if (t >= 0.999f) {
+                greenColor
+            } else {
+                argbEvaluator.evaluate(t, COLOR_IDLE_BG, greenColor) as Int
+            }
             canvas.drawPath(pillPath, fillPaint)
 
             if (t < 0.99f) {
@@ -245,28 +251,23 @@ internal class CabinDynamicIsland(
             }
 
             // 2. Draw clock inside extended green area once extension reaches clock
+            // Share the exact same baseline as cabin temperature so digits and Chinese text align cleanly
             if (t > 0.05f) {
                 clockPaint.alpha = ((t - 0.05f) / 0.95f * 255f).toInt().coerceIn(0, 255)
-                val clockBaseline = h / 2f - clockBounds.exactCenterY()
-                canvas.drawText(clockText, clockLeftLocal, clockBaseline, clockPaint)
+                canvas.drawText(clockText, clockLeftLocal, sharedBaseline, clockPaint)
             }
 
-            // 3. Draw cabin temperature
-            val tempBaseline = h / 2f - textBounds.exactCenterY()
-            canvas.drawText(tempReadout, tempStartLocal, tempBaseline, textPaint)
+            // 3. Draw cabin temperature (22px from screen top)
+            canvas.drawText(tempReadout, tempStartLocal, sharedBaseline, textPaint)
 
-            // 4. Draw album art (inscribed square inside the stock note circle)
+            // 4. Draw album art (inscribed square centered vertically on the capsule/text centerline)
             val art = albumArt
             if (t > 0.05f && art != null && !art.isRecycled) {
                 val artAlpha = ((t - 0.05f) / 0.95f * 255f).toInt().coerceIn(0, 255)
                 val cx = NOTE_CENTER_X_PX - WINDOW_LEFT_PX
-                val cy = h / 2f
+                val cy = pillMidY
 
-                // Cover stock note circle cleanly with matching green
-                fillPaint.color = (artAlpha shl 24) or (greenColor and 0x00FFFFFF)
-                canvas.drawCircle(cx, cy, NOTE_CIRCLE_RADIUS_PX, fillPaint)
-
-                // Inscribed square strictly inside the circle's inner diameter
+                // Inscribed square strictly inside the circle's inner diameter (preserve stock white circle)
                 val halfSide = (NOTE_SQUARE_SIDE_PX / 2f) * lerp(0.75f, 1f, t)
                 artRect.set(cx - halfSide, cy - halfSide, cx + halfSide, cy + halfSide)
                 artClipPath.reset()
@@ -284,16 +285,18 @@ internal class CabinDynamicIsland(
 
     companion object {
         private const val WINDOW_LEFT_PX = 632f
+        private const val WINDOW_TOP_PX = 10f
         private const val WINDOW_WIDTH_PX = 688
-        private const val PILL_TOP_PX = 14f
-        private const val PILL_HEIGHT_PX = 44f
-        private const val PILL_RADIUS_PX = 22f
+        private const val WINDOW_HEIGHT_PX = 52
+        private const val PILL_HEIGHT_PX = 42f
+        private const val PILL_RADIUS_PX = 21f
+        private const val TEXT_TOP_PX = 22f
 
         private const val STOCK_RIGHT_ARC_LEFT_PX = 881f
-        private const val CLOCK_LEFT_PX = 928f
+        private const val CLOCK_LEFT_PX = 926f
         private const val GAP_CLOCK_TO_TEMP_PX = 25f
         private const val PILL_END_PADDING_PX = 18f
-        private const val TEXT_SIZE_PX = 25f
+        private const val TEXT_SIZE_PX = 29f
 
         private const val NOTE_CENTER_X_PX = 654f
         private const val NOTE_CIRCLE_RADIUS_PX = 17f
