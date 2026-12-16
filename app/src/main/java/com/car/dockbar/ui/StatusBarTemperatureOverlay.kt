@@ -2,29 +2,36 @@ package com.car.dockbar.ui
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.widget.TextView
 import com.car.dockbar.util.Logx
 import com.car.dockbar.util.Prefs
 import com.car.dockbar.vehicle.VehicleController
 import java.util.Locale
+import kotlin.math.ceil
 
-/** 在原厂状态栏居中时钟右侧显示最近观测到的车内、车外温度。 */
+/** 在原厂状态栏居中时钟右侧显示车外、车内温度。 */
 internal class StatusBarTemperatureOverlay(private val service: AccessibilityService) {
 
     private val main = Handler(Looper.getMainLooper())
+    private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = CLOCK_TEXT_SIZE_PX
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    }
     private var started = false
     private var attached = false
     private var windowManager: WindowManager? = null
-    private var label: TextView? = null
+    private var label: TemperatureStatusView? = null
     private var params: WindowManager.LayoutParams? = null
 
     private val vehicleListener: (VehicleController.State) -> Unit = { refresh() }
@@ -81,15 +88,11 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
 
         val cabinText = cabin?.let { String.format(Locale.US, "%.1f℃", it) } ?: "--℃"
         val ambientText = ambient?.let { String.format(Locale.US, "%.1f℃", it) } ?: "--℃"
-        val text = "内 $cabinText  外 $ambientText"
-        val view = label ?: createLabel().also { label = it }
-        if (view.text != text) {
-            view.text = text
-            view.contentDescription = "车内温度 $cabinText，车外温度 $ambientText"
-        }
+        val view = label ?: TemperatureStatusView(service).also { label = it }
+        view.setTemperatures(ambientText, cabinText)
         view.measure(
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            View.MeasureSpec.makeMeasureSpec(statusBarHeightPx(), View.MeasureSpec.EXACTLY)
         )
         val layout = params ?: createParams().also { params = it }
         setPosition(view, layout)
@@ -104,18 +107,9 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
         scheduleExpiry(temperatures.nextExpiryAtMs, now)
     }
 
-    private fun createLabel() = TextView(service).apply {
-        textSize = 16f
-        setTextColor(Color.WHITE)
-        setShadowLayer(dp(2).toFloat(), 0f, 0f, Color.BLACK)
-        gravity = Gravity.CENTER
-        includeFontPadding = false
-        isSingleLine = true
-    }
-
     private fun createParams() = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
-        WindowManager.LayoutParams.WRAP_CONTENT,
+        statusBarHeightPx(),
         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -126,10 +120,11 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
         packageName = service.packageName
     }
 
-    private fun setPosition(view: TextView, layout: WindowManager.LayoutParams) {
-        val clockWidth = Paint().apply { textSize = CLOCK_TEXT_SIZE_PX }.measureText("23:59").toInt()
+    private fun setPosition(view: TemperatureStatusView, layout: WindowManager.LayoutParams) {
+        val clockWidth = clockPaint.measureText("23:59").toInt()
         layout.x = view.measuredWidth / 2 + clockWidth / 2 + dp(20)
-        layout.y = ((statusBarHeightPx() - view.measuredHeight) / 2).coerceAtLeast(0)
+        layout.y = 0
+        layout.height = statusBarHeightPx()
     }
 
     private fun statusBarHeightPx(): Int {
@@ -137,6 +132,7 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
         val id = resources.getIdentifier("status_bar_height", "dimen", "android")
         return if (id != 0) resources.getDimensionPixelSize(id) else dp(48)
     }
+
 
     private fun scheduleExpiry(expiryAtMs: Long?, now: Long) {
         main.removeCallbacks(expiryCheck)
@@ -159,6 +155,102 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
 
     private fun dp(value: Int): Int = (value * service.resources.displayMetrics.density).toInt()
 
+    private inner class TemperatureStatusView(context: Context) : View(context) {
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 28f * resources.displayMetrics.scaledDensity
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
+        }
+        private val textMetrics = Paint.FontMetrics()
+        private val clockMetrics = Paint.FontMetrics()
+        private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = dp(2).toFloat()
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
+        }
+        private val carPath = Path()
+        private val iconSize = dp(22).toFloat()
+        private val iconGap = dp(7).toFloat()
+        private val groupGap = dp(18).toFloat()
+        private val sidePadding = dp(3).toFloat()
+        private var ambientText = "--℃"
+        private var cabinText = "--℃"
+
+        fun setTemperatures(ambient: String, cabin: String) {
+            if (ambientText == ambient && cabinText == cabin) return
+            ambientText = ambient
+            cabinText = cabin
+            contentDescription = "车外温度 $ambient，车内温度 $cabin"
+            requestLayout()
+            invalidate()
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val desiredWidth = ceil(
+                iconSize * 2 + iconGap * 2 + groupGap + sidePadding * 2 +
+                    textPaint.measureText(ambientText) + textPaint.measureText(cabinText)
+            ).toInt()
+            setMeasuredDimension(
+                resolveSize(desiredWidth, widthMeasureSpec),
+                resolveSize(statusBarHeightPx(), heightMeasureSpec)
+            )
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            clockPaint.getFontMetrics(clockMetrics)
+            textPaint.getFontMetrics(textMetrics)
+            // 与居中时钟共用基线；温度放大后仍保持同一垂直位置。
+            val baseline = height / 2f - (clockMetrics.ascent + clockMetrics.descent) / 2f
+            val iconCenterY = baseline + (textMetrics.ascent + textMetrics.descent) / 2f
+            var x = sidePadding
+            drawSun(canvas, x + iconSize / 2f, iconCenterY)
+            x += iconSize + iconGap
+            canvas.drawText(ambientText, x, baseline, textPaint)
+            x += textPaint.measureText(ambientText) + groupGap
+            drawCar(canvas, x + iconSize / 2f, iconCenterY)
+            x += iconSize + iconGap
+            canvas.drawText(cabinText, x, baseline, textPaint)
+        }
+
+        private fun drawSun(canvas: Canvas, cx: Float, cy: Float) {
+            val radius = dp(4).toFloat()
+            val diagonalStart = radius * 1.55f
+            val rayStart = dp(7).toFloat()
+            val rayEnd = dp(10).toFloat()
+            canvas.drawCircle(cx, cy, radius, iconPaint)
+            canvas.drawLine(cx, cy - rayStart, cx, cy - rayEnd, iconPaint)
+            canvas.drawLine(cx, cy + rayStart, cx, cy + rayEnd, iconPaint)
+            canvas.drawLine(cx - rayStart, cy, cx - rayEnd, cy, iconPaint)
+            canvas.drawLine(cx + rayStart, cy, cx + rayEnd, cy, iconPaint)
+            canvas.drawLine(cx - diagonalStart, cy - diagonalStart, cx - rayEnd, cy - rayEnd, iconPaint)
+            canvas.drawLine(cx + diagonalStart, cy - diagonalStart, cx + rayEnd, cy - rayEnd, iconPaint)
+            canvas.drawLine(cx - diagonalStart, cy + diagonalStart, cx - rayEnd, cy + rayEnd, iconPaint)
+            canvas.drawLine(cx + diagonalStart, cy + diagonalStart, cx + rayEnd, cy + rayEnd, iconPaint)
+        }
+
+        private fun drawCar(canvas: Canvas, cx: Float, cy: Float) {
+            val halfWidth = iconSize / 2f
+            carPath.reset()
+            carPath.moveTo(cx - halfWidth, cy + iconSize * 0.16f)
+            carPath.lineTo(cx - halfWidth * 0.82f, cy - iconSize * 0.08f)
+            carPath.lineTo(cx - halfWidth * 0.42f, cy - iconSize * 0.34f)
+            carPath.lineTo(cx + halfWidth * 0.35f, cy - iconSize * 0.34f)
+            carPath.lineTo(cx + halfWidth * 0.78f, cy - iconSize * 0.04f)
+            carPath.lineTo(cx + halfWidth, cy + iconSize * 0.04f)
+            carPath.lineTo(cx + halfWidth, cy + iconSize * 0.25f)
+            carPath.lineTo(cx - halfWidth, cy + iconSize * 0.25f)
+            carPath.close()
+            canvas.drawPath(carPath, iconPaint)
+            val wheelRadius = dp(2).toFloat()
+            canvas.drawCircle(cx - halfWidth * 0.55f, cy + iconSize * 0.25f, wheelRadius, iconPaint)
+            canvas.drawCircle(cx + halfWidth * 0.55f, cy + iconSize * 0.25f, wheelRadius, iconPaint)
+        }
+    }
     private companion object {
         const val CLOCK_TEXT_SIZE_PX = 32f
     }
