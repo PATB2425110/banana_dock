@@ -187,7 +187,7 @@ jobs:
           if not re.fullmatch(r'[0-9A-Za-z][0-9A-Za-z.+-]*', version_name):
               raise SystemExit('versionName is not safe for a release tag/asset name')
           tag = 'v' + version_name
-          filename = 'CarDockBar-' + version_name + '.apk'
+          filename = 'Banana_Dock-' + version_name + '.apk'
           dist = Path('dist')
           dist.mkdir(exist_ok=True)
           apk = dist / filename
@@ -242,7 +242,7 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" dist/* \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "CarDockBar $VERSION_NAME" --generate-notes --latest="$make_latest" \
+            --title "Banana_Dock $VERSION_NAME" --generate-notes --latest="$make_latest" \
             --notes "<!-- android-version-code: $VERSION_CODE -->"$'\n\n'"Signed universal APK (arm64-v8a, armeabi-v7a, x86_64). See update.json and SHA256SUMS for version and integrity metadata."
 
       - name: Remove signing key

@@ -116,7 +116,7 @@
 - Actions 需要 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 四个 **Secrets**；不得提交密钥/密码/Base64 文件。
 - 仓库现有 `.github/workflows/release-apk.yml` 会解码四个 Secrets，对 Gradle 输出的 APK 重签并校验包名和版本，然后生成 `update.json`、`SHA256SUMS` 并发布 GitHub Release。没有在本次文档更新中代为配置仓库 Secrets，是否已配置需仓库管理员确认。
 - 默认分支发布关键词提交或手动 dispatch 会请求构建/发布；普通文档提交避免发布关键词，不要为更新说明无意创建 Release。
-- 当前 workflow 发布文件名/标题仍为 `CarDockBar-4.0.apk` / `CarDockBar 4.0`，与本地 `Banana_Dock-4.0.apk` 的命名不同。此处如实记录，未擅自更改 CI。
+- 当前 workflow 发布文件名/标题已与本地一致，统一为 `Banana_Dock-<version>.apk` / `Banana_Dock <version>`。
 - `.github/signing/ci-test.jks` 是远程已有的测试文件，不是本机发布证书。没有把本机真实 keystore、生成的 Base64 或密码加入 Git。
 
 ## 历史资料与验证边界
