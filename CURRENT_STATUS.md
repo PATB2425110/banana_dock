@@ -16,9 +16,9 @@
 ## 版本与交付
 
 - 应用名：`Banana_Dock`；包名/namespace：`com.car.dockbar`。
-- `versionName`：`4.0.11`；`versionCode`：`445`。
-- Release：`app/build/outputs/apk/release/Banana_Dock-4.0.11.apk`。
-- Debug：`app/build/outputs/apk/debug/Banana_Dock-4.0.11-debug.apk`。
+- `versionName`：`4.0.14`；`versionCode`：`448`。
+- Release：`app/build/outputs/apk/release/Banana_Dock-4.0.14.apk`。
+- Debug：`app/build/outputs/apk/debug/Banana_Dock-4.0.14-debug.apk`。
 - 沿用本地签名；同签名覆盖安装保留配置，不需要卸载/清数据。
 
 ## 用户确认的边界

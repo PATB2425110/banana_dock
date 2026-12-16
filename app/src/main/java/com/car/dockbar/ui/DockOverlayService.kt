@@ -124,6 +124,7 @@ class DockOverlayService : Service() {
     private val tempDriverViews = mutableListOf<DockValueView>()
     private val tempPassengerViews = mutableListOf<DockValueView>()
     private val fanViews = mutableListOf<DockValueView>()
+    private val fanIconViews = mutableListOf<FanDockButton>()
     private val musicViews = mutableListOf<DockMusicView>()
     private val lyricViews = mutableListOf<DockIconView>()
     private val recircViews = mutableListOf<DockIconView>()
@@ -434,6 +435,7 @@ class DockOverlayService : Service() {
         tempDriverViews.clear()
         tempPassengerViews.clear()
         fanViews.clear()
+        fanIconViews.clear()
         musicViews.clear()
         lyricViews.clear()
         recircViews.clear()
@@ -533,6 +535,7 @@ class DockOverlayService : Service() {
                 BindKind.TEMP_DRIVER -> (built.valueView ?: built.view as? DockValueView)?.let { tempDriverViews += it }
                 BindKind.TEMP_PASSENGER -> (built.valueView ?: built.view as? DockValueView)?.let { tempPassengerViews += it }
                 BindKind.FAN -> (built.valueView ?: built.view as? DockValueView)?.let { fanViews += it }
+                BindKind.FAN_ICON -> fanIconViews += built.view as FanDockButton
                 BindKind.MUSIC -> musicViews += built.view as DockMusicView
                 BindKind.LYRIC -> lyricViews += built.view as DockIconView
                 BindKind.RECIRC -> recircViews += built.view as DockIconView
@@ -825,28 +828,30 @@ class DockOverlayService : Service() {
             }
             isClickable = false
         }
-        // 窗口从屏幕底边拉到横条上沿。横条画在窗口顶部，下面 yOff 像素完全透明。
+        // 窗口横向铺满底部，高度从横条上沿到底边；胶囊仍居中在顶部，左/右/下透明区均可触发上滑。
         val v = object : FrameLayout(this) {
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-                onGestureTouch(ev, pillH)
+                onGestureTouch(ev, pillH, pillW, width)
                 return true
             }
         }.apply {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            addView(pill, FrameLayout.LayoutParams(pillW, pillH, Gravity.TOP))
+            addView(pill, FrameLayout.LayoutParams(pillW, pillH, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         }
         val p = WindowManager.LayoutParams(
-            pillW,
+            WindowManager.LayoutParams.MATCH_PARENT,
             pillH + yOff,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            // 窗口以外的触摸交给下面的应用。延伸区里的单击在松手后另交回去。
+            // 窗口以外的触摸交给下面的应用。透明延伸区（左/右/下）里的单击在松手后另交回去。
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            gravity = Gravity.BOTTOM or Gravity.START
             x = 0
             y = 0
         }
@@ -864,7 +869,7 @@ class DockOverlayService : Service() {
             }
     }
 
-    private fun onGestureTouch(ev: MotionEvent, pillH: Int) {
+    private fun onGestureTouch(ev: MotionEvent, pillH: Int, pillW: Int, viewW: Int) {
         if (gestureForwarding) return
         val threshold = Prefs.swipeShowDockStripPx(this).coerceAtLeast(24)
         when (ev.actionMasked) {
@@ -873,7 +878,9 @@ class DockOverlayService : Service() {
                 gestureDownY = ev.rawY
                 gestureTracking = true
                 gestureSwiped = false
-                gestureFromExtension = ev.y >= pillH
+                val pillLeft = (viewW - pillW) / 2f
+                val pillRight = pillLeft + pillW
+                gestureFromExtension = ev.y >= pillH || ev.x < pillLeft || ev.x > pillRight
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!gestureTracking || gestureSwiped) return
@@ -1274,13 +1281,15 @@ class DockOverlayService : Service() {
                 layout.bgColors = null
                 layout.bgColor = 0
                 layout.blurBitmap = null
-                // Transparent base + gray layer + independent compositing transparency.
-                // No white overlay, capture, textures or actual backdrop blur.
-                layout.background = GrayOverlayDrawable(
-                    Prefs.overlayGrayLevel(this), Prefs.overlayTransparency(this),
-                    Prefs.cornerRadiusPx(this).toFloat())
+                layout.background = AppleGlassDrawable(
+                    dark = darkText,
+                    transparency = Prefs.overlayTransparency(this),
+                    cornerPx = Prefs.cornerRadiusPx(this).toFloat()
+                )
             }
         }
+        applyPaletteColors(darkText)
+        layout.applyPalette(light = !darkText)
     }
 
     /** 取一组颜色的平均值（RGB 平均 + alpha 平均），把渐变近似成纯色用于亮度判断 */
@@ -1368,12 +1377,19 @@ class DockOverlayService : Service() {
         return 0.2126f * r + 0.7152f * g + 0.0722f * b
     }
 
-    /** 根据 dock 实际背景色设置前景调色板（黑/白 + 各级半透明） */
+    /** 根据 dock 实际背景色设置前景调色板（苹果玻璃模式下使用 Flyme 柔化色调） */
     private fun applyPaletteColors(darkText: Boolean) {
-        DockIconView.fgColor = if (darkText) Color.WHITE else Color.BLACK
-        DockIconView.fgColorDim = if (darkText) 0xB3FFFFFF.toInt() else 0xB3000000.toInt()
-        DockIconView.offColor = if (darkText) 0x99FFFFFF.toInt() else 0x99000000.toInt()
-        DockIconView.dimColor = if (darkText) 0x45FFFFFF else 0x45000000
+        if (Prefs.bgMode(this) == BgMode.BLUR) {
+            DockIconView.fgColor = if (darkText) 0xDCE8EEF8.toInt() else 0xE6232832.toInt()
+            DockIconView.fgColorDim = if (darkText) 0x9EE8EEF8.toInt() else 0x9E232832.toInt()
+            DockIconView.offColor = if (darkText) 0x8CE8EEF8.toInt() else 0x8C232832.toInt()
+            DockIconView.dimColor = if (darkText) 0x3CE8EEF8 else 0x3C232832
+        } else {
+            DockIconView.fgColor = if (darkText) Color.WHITE else Color.BLACK
+            DockIconView.fgColorDim = if (darkText) 0xB3FFFFFF.toInt() else 0xB3000000.toInt()
+            DockIconView.offColor = if (darkText) 0x99FFFFFF.toInt() else 0x99000000.toInt()
+            DockIconView.dimColor = if (darkText) 0x45FFFFFF else 0x45000000
+        }
         cabinTemperatureLabel?.setTextColor(DockIconView.fgColor)
     }
 
@@ -1497,6 +1513,7 @@ class DockOverlayService : Service() {
         tempDriverViews.forEach { it.renderTemp(driverTemp, muted = !st.acOn) }
         tempPassengerViews.forEach { it.renderTemp(passengerTemp, muted = !st.acOn) }
         fanViews.forEach { it.renderFan(st.fanLevel, st.fanAuto) }
+        fanIconViews.forEach { it.renderFan(st.fanLevel, st.fanAuto) }
         // 内外循环：内/外两种图标（车内环形箭头 / 外部箭头进车厢）
         // ★ v1.5.13：改用系统 Dock 的矢量（ic_ac_cycle_inner / _outer），不再自绘
         recircViews.forEach {
@@ -1571,7 +1588,7 @@ class DockOverlayService : Service() {
         if (musicViews.isEmpty()) return
         musicViews.forEach { m ->
             if (!mi.hasSession) m.renderEmpty()
-            else m.render(mi.title, mi.artist, mi.art, mi.isPlaying)
+            else m.render(mi.title, mi.artist, mi.art, mi.isPlaying, mi.sourcePackageName)
         }
     }
 

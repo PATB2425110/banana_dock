@@ -109,10 +109,12 @@ class AirDirectionPopup(private val ctx: Context) {
         // 标题行（统一规范：不放 × 关闭按钮）
         card.addView(TextView(ctx).apply {
             // ── [P20] 标题 ───────────────────────
+            // ★ 2026-11-28：标题居中显示（与下方图标行中心对齐）
             text = "风向"
             setTextColor(DockIconView.popupFg)
             textSize = sp(16f)
             typeface = AppFont.bold(ctx)
+            gravity = Gravity.CENTER_HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT

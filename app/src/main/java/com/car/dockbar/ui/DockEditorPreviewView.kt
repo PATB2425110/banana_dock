@@ -72,7 +72,7 @@ internal class DockEditorPreviewView(context: Context) : View(context) {
                 BgMode.GRADIENT -> { bgColor = Color.TRANSPARENT; bgColors = Prefs.currentGradientColors(ctx) }
                 BgMode.BLUR -> {
                     bgColor = Color.TRANSPARENT
-                    background = GrayOverlayDrawable(Prefs.overlayGrayLevel(ctx),
+                    background = AppleGlassDrawable(!darkIcons,
                         Prefs.overlayTransparency(ctx), cornerRadius)
                 }
             }
@@ -86,6 +86,7 @@ internal class DockEditorPreviewView(context: Context) : View(context) {
                 BindKind.TEMP_DRIVER -> value?.renderTemp(state.driverTempC ?: Prefs.lastDriverTempC(ctx), muted = !state.acOn)
                 BindKind.TEMP_PASSENGER -> value?.renderTemp(state.passengerTempC ?: Prefs.lastPassengerTempC(ctx), muted = !state.acOn)
                 BindKind.FAN -> value?.renderFan(state.fanLevel, state.fanAuto)
+                BindKind.FAN_ICON -> (built.view as? FanDockButton)?.renderFan(state.fanLevel, state.fanAuto)
                 BindKind.VOLUME -> (built.view as? VolumeDockButton)?.setLevel(CabinVolume.read(ctx, CabinVolume.MEDIA).value)
                 BindKind.RECIRC -> (built.view as? DockIconView)?.setIcon(
                     if (state.recircInside) R.drawable.ic_ac_cycle_inner else R.drawable.ic_ac_cycle_outer)
@@ -123,7 +124,11 @@ internal class DockEditorPreviewView(context: Context) : View(context) {
                 }
                 BindKind.MUSIC -> (built.view as? DockMusicView)?.apply {
                     val info = MediaBridge.info
-                    if (info.hasSession) render(info.title, info.artist, info.art, info.isPlaying) else renderEmpty()
+                    if (info.hasSession) {
+                        render(info.title, info.artist, info.art, info.isPlaying, info.sourcePackageName)
+                    } else {
+                        renderEmpty()
+                    }
                 }
                 else -> Unit
             }
@@ -161,6 +166,8 @@ internal class DockEditorPreviewView(context: Context) : View(context) {
             Builtin.HOME -> DockEntryViewFactory.HOME_TOUCH_WIDTH_PX
             Builtin.MUSIC -> 336
             Builtin.FAN_COMBO -> DockEntryViewFactory.FAN_COMBO_FIXED_WIDTH_PX
+            Builtin.FAN_ICON -> DockEntryViewFactory.FAN_ICON_FIXED_WIDTH_PX
+            Builtin.TEMP_DRIVER, Builtin.TEMP_PASSENGER -> DockEntryViewFactory.TEMP_VALUE_LOCKED_WIDTH_PX
             else -> DockEntryViewFactory.fixedWidthFor(entry.span)
         }
         val sample = DockEditorPreviewView(context)

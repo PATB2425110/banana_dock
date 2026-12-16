@@ -158,7 +158,7 @@ internal class SettingsPageLayout(private val activity: Activity) {
         log.background = ContextCompat.getDrawable(activity, R.drawable.bg_field)
         logText.apply {
             textSize = 13f
-            typeface = android.graphics.Typeface.MONOSPACE
+            typeface = AppFont.regular(activity)
             setTextColor(color(R.color.settings_text))
         }
         console.addView(log, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(320)).apply { topMargin = dp(20) })

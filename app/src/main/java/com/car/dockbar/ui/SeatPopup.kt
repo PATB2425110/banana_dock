@@ -23,7 +23,7 @@ import com.car.dockbar.vehicle.VehicleController
  * 座椅弹窗 —— 点击 Dock「座椅」按钮弹出（不再进座椅设置 App）。
  *
  * 布局（按用户示意图）：
- *  第一行：座椅1 / 座椅2 / 座椅3（座位选择，选中项字体变蓝）
+ *  第一行：记忆1 / 记忆2 / 记忆3（座椅记忆位选择，选中项字体变蓝）
  *  第二行：主驾通风（档位）/ 副驾通风（档位）
  *  第三行：主驾加热（档位）/ 副驾加热（档位）
  *
@@ -39,14 +39,15 @@ class SeatPopup(private val ctx: Context) {
 
     private val main = Handler(Looper.getMainLooper())
     private val dismissRunnable = Runnable { hide() }
-    private val AUTO_DISMISS_MS = 8000L
+    private val AUTO_DISMISS_MS = 5000L
 
     private val seatButtons = mutableListOf<TextView>()
     /** 当前座椅记忆位置（1/2/3），读不到为 null —— 由 SEAT_NUM 0x2d410f00 主动读取 */
     private var currentSeat: Int? = null
 
     private var btnVentDriver: TextView? = null
-    private var btnVentPassenger: TextView? = null
+    /** 原「副驾通风」位 —— 2026-11-28 按用户要求改为一键关闭通风/加热 */
+    private var btnCloseAll: TextView? = null
     private var btnHeatDriver: TextView? = null
     private var btnHeatPassenger: TextView? = null
 
@@ -92,27 +93,29 @@ class SeatPopup(private val ctx: Context) {
         }
 
         // 标题行（统一规范：不放 × 关闭按钮）
+        // ★ 2026-11-28：标题居中显示（与下方三行按钮中心对齐）
         card.addView(TextView(ctx).apply {
             // ── [P14] 标题 ───────────────────────
             text = "座椅"
             setTextColor(DockIconView.popupFg)
             textSize = sp(15f)
             typeface = AppFont.bold(ctx)
+            gravity = Gravity.CENTER_HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(6) }
         })
 
-        // 第一行：座椅1 / 座椅2 / 座椅3 —— ★ 座椅记忆的三个位置，点击应用对应记忆位
+        // 第一行：记忆1 / 记忆2 / 记忆3 —— ★ 座椅记忆的三个位置，点击应用对应记忆位
         val seatRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
         seatButtons.clear()
         for (i in 0 until 3) {
-            // ── [P19] 记忆位按钮 ×3 ─────────────────
-            val btn = funcBtn("座椅${i + 1}").apply {
+            // ── [P19] 记忆位按钮 ×3（2026-11-28：文案「座椅N」→「记忆N」）──
+            val btn = funcBtn("记忆${i + 1}").apply {
                 setOnClickListener { v ->
                     VehicleController.applySeatMemory(ctx, i + 1)
                     // 视觉反馈：点击后短暂高亮；1.5 秒后重新按「当前实际位置」渲染
@@ -149,20 +152,22 @@ class SeatPopup(private val ctx: Context) {
                 resetTimer()
             }
         }
-        // ── [P17] 副驾座椅通风 ───────────────────
-        btnVentPassenger = funcBtn("副驾通风 关").apply {
+        // ── [P17] 关闭所有通风/加热（原「副驾通风」位，2026-11-28 用户要求改为一键全关）──
+        //   动作（按用户逐项指定）：主驾通风 0 档 + 主驾加热 0 档 + 副驾加热 0 档。
+        //   副驾通风不在用户列出的动作里，保持不动。
+        btnCloseAll = funcBtn("关闭所有通风/加热").apply {
             setOnClickListener {
-                val cur = VehicleController.state.seatVentPassenger
-                VehicleController.setSeatVentLevelPassenger(
-                    ctx, (cur + VehicleController.SEAT_LEVEL_MAX) % (VehicleController.SEAT_LEVEL_MAX + 1)
-                )
+                VehicleController.setSeatVentLevel(ctx, 0)
+                VehicleController.setSeatHeatLevel(ctx, 0)
+                VehicleController.setSeatHeatLevelPassenger(ctx, 0)
+                Logx.d("座椅弹窗：一键关闭通风/加热（主驾通风/加热 + 副驾加热 → 0 档）")
                 resetTimer()
             }
         }
         ventRow.addView(btnVentDriver, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
             marginStart = dp(3); marginEnd = dp(3)
         })
-        ventRow.addView(btnVentPassenger, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+        ventRow.addView(btnCloseAll, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
             marginStart = dp(3); marginEnd = dp(3)
         })
         card.addView(ventRow, LinearLayout.LayoutParams(
@@ -251,9 +256,10 @@ class SeatPopup(private val ctx: Context) {
             it.text = if (st.seatVent > 0) "主驾通风 ${st.seatVent} 档" else "主驾通风 关"
             it.setActive(st.seatVent > 0)
         }
-        btnVentPassenger?.let {
-            it.text = if (st.seatVentPassenger > 0) "副驾通风 ${st.seatVentPassenger} 档" else "副驾通风 关"
-            it.setActive(st.seatVentPassenger > 0)
+        btnCloseAll?.let {
+            // 一次性动作按钮：固定文案，不随状态变色（与「极速降温」等动作按钮同语义）
+            it.text = "关闭所有通风/加热"
+            it.setActive(false)
         }
         btnHeatDriver?.let {
             it.text = if (st.seatHeat > 0) "主驾加热 ${st.seatHeat} 档" else "主驾加热 关"

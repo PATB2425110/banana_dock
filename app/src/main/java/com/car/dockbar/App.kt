@@ -56,7 +56,7 @@ class App : Application() {
         //   用户会觉得「装了新包连车控都没了」。
         val ver = appVersion(this)
         val versionChanged = Prefs.lastVersion(this) != ver
-        // This release only reorganizes settings UI: preserve user switches and safety level.
+        // Preserve user switches and safety level for these upgrades.
         val preserveUiUpgrade = versionChanged && Prefs.lastVersion(this).isNotBlank() &&
             (ver.startsWith("3.13.105(") || ver.startsWith("3.13.106(") || ver.startsWith("3.13.107(") ||
                 ver.startsWith("3.13.108(") || ver.startsWith("3.13.109(") || ver.startsWith("3.13.110(") ||
@@ -64,7 +64,8 @@ class App : Application() {
                 ver.startsWith("4.0.1(") || ver.startsWith("4.0.2(") || ver.startsWith("4.0.3(") ||
                 ver.startsWith("4.0.4(") || ver.startsWith("4.0.5(") || ver.startsWith("4.0.6(") ||
                 ver.startsWith("4.0.7(") || ver.startsWith("4.0.8(") || ver.startsWith("4.0.9(") ||
-                ver.startsWith("4.0.10(") || ver.startsWith("4.0.11("))
+                ver.startsWith("4.0.10(") || ver.startsWith("4.0.11(") || ver.startsWith("4.0.12(") ||
+                ver.startsWith("4.0.13(") || ver.startsWith("4.0.14(") || ver.startsWith("4.0.15("))
         if (preserveUiUpgrade) Prefs.setLastVersion(this, ver)
         val rawStreak = LogUploader.updateCrashStreak(this, LogUploader.lastReportHadCrash)
         // 升级 / 首次安装用重置后的 0。熔断必须看这个值，不能看重置前的计数，

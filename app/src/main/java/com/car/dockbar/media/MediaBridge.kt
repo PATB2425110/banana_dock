@@ -35,7 +35,8 @@ object MediaBridge {
         val artist: String = "",
         val album: String = "",
         val art: Bitmap? = null,
-        val isPlaying: Boolean = false
+        val isPlaying: Boolean = false,
+        val sourcePackageName: String? = null
     )
 
     private val main = Handler(Looper.getMainLooper())
@@ -512,7 +513,8 @@ object MediaBridge {
             Logx.d("媒体：★ 专辑图已获取 ${art.width}×${art.height}")
         }
         val playing = ps?.state == PlaybackState.STATE_PLAYING
-        val showTitle = if (isRealTitle(title)) title else if (isRealTitle(noteTitle)) noteTitle else title
+        val usesNotificationTitle = !isRealTitle(title) && isRealTitle(noteTitle)
+        val showTitle = if (usesNotificationTitle) noteTitle else title
         val showArtist = if (isRealTitle(title)) artist else if (noteArtist.isNotEmpty()) noteArtist else artist
         val showArt = art ?: noteArt
 
@@ -524,7 +526,8 @@ object MediaBridge {
                 artist = showArtist,
                 album = album,
                 art = showArt,
-                isPlaying = playing || (usingNote && notePlaying())
+                isPlaying = playing || (usingNote && notePlaying()),
+                sourcePackageName = packageName ?: FLYME_MUSIC.takeIf { usesNotificationTitle }
             )
         )
     }
@@ -541,7 +544,8 @@ object MediaBridge {
                 artist = noteArtist,
                 album = "",
                 art = noteArt,
-                isPlaying = notePlaying()
+                isPlaying = notePlaying(),
+                sourcePackageName = FLYME_MUSIC
             )
         )
     }

@@ -2,6 +2,7 @@ package com.car.dockbar.ui
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -118,7 +119,7 @@ class DockIconView @JvmOverloads constructor(
         if (custom) return
         if (preserveClimateArrows) {
             image.clearColorFilter()
-            image.isActivated = fgColor == Color.BLACK
+            image.isActivated = Color.red(fgColor) < 128
             image.isSelected = active
             image.alpha = 1f
         } else if (preserveColors) {
@@ -142,7 +143,7 @@ class VolumeDockButton(context: Context, iconPx: Int) : FrameLayout(context) {
     )
     private val level = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_PX, iconPx * 0.2f * 2f)
-        setTextColor(context.getColor(R.color.settings_accent))
+        setTextColor(DockIconView.fgColor)
         typeface = AppFont.bold(context)
         includeFontPadding = false
         gravity = Gravity.CENTER
@@ -175,6 +176,104 @@ class VolumeDockButton(context: Context, iconPx: Int) : FrameLayout(context) {
         shownLevel = volume
         level.text = volume.toString()
         if (previousIcon != nextIcon) icon.setIcon(nextIcon)
+    }
+
+    internal fun refreshColors() {
+        icon.refreshTint()
+        level.setTextColor(DockIconView.fgColor)
+    }
+}
+
+/**
+ * 独立风速图标按钮：风扇缩到 0.8，右下角显示档位数字，AUTO 时显示蓝色 A。
+ */
+class FanDockButton(context: Context, private val iconPx: Int) : FrameLayout(context) {
+    private val icon = DockIconView(
+        context,
+        R.drawable.ic_fan_off,
+        (iconPx * 0.8f).roundToInt().coerceAtLeast(1)
+    )
+    private val tvLevel = TextView(context).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, iconPx * 0.2f * 2f)
+        setTextColor(DockIconView.fgColor)
+        typeface = AppFont.bold(context)
+        includeFontPadding = false
+        gravity = Gravity.CENTER
+        text = "0"
+    }
+    private val tvAuto = TextView(context).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, iconPx * 0.2f * 2f)
+        setTextColor(DockIconView.accentColor)
+        typeface = AppFont.bold(context)
+        includeFontPadding = false
+        gravity = Gravity.CENTER
+        text = "A"
+        visibility = GONE
+    }
+
+    private val badge = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(tvLevel, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        addView(tvAuto, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            marginStart = 2
+        })
+    }
+    private val badgeInset = (iconPx * 0.04f).roundToInt()
+
+    private var shownLevel: Int = -1
+    private var shownAuto: Boolean = false
+
+    init {
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        setBackgroundResource(R.drawable.bg_item_press)
+        isClickable = true
+        isFocusable = false
+        clipChildren = false
+        clipToPadding = false
+        icon.isClickable = false
+        icon.background = null
+
+        addView(icon, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(badge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply {
+            marginStart = (DockEntryViewFactory.FAN_ICON_FIXED_WIDTH_PX / 2f + iconPx * 0.38f).roundToInt()
+            bottomMargin = badgeInset + 25
+        })
+        renderFan(0, false)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w <= 0) return
+        val lp = badge.layoutParams as? LayoutParams ?: return
+        val targetStart = (w / 2f + iconPx * 0.38f).roundToInt()
+        if (lp.marginStart != targetStart) {
+            lp.marginStart = targetStart
+            badge.layoutParams = lp
+        }
+    }
+
+    fun renderFan(level: Int, auto: Boolean) {
+        if (shownLevel == level && shownAuto == auto) return
+        val wasOff = !shownAuto && shownLevel <= 0
+        val nowOff = !auto && level <= 0
+        shownLevel = level
+        shownAuto = auto
+        if (shownLevel == level && (wasOff != nowOff || shownLevel == 0)) {
+            icon.setIcon(if (nowOff) R.drawable.ic_fan_off else R.drawable.ic_fan)
+        }
+        tvLevel.text = when {
+            level > 0 -> level.toString()
+            auto -> ""
+            else -> "0"
+        }
+        tvAuto.visibility = if (auto) VISIBLE else GONE
+    }
+
+    internal fun refreshColors() {
+        icon.refreshTint()
+        tvLevel.setTextColor(DockIconView.fgColor)
+        tvAuto.setTextColor(DockIconView.accentColor)
     }
 }
 
@@ -351,6 +450,21 @@ class DockMusicView @JvmOverloads constructor(
     val noteOverlay = ImageView(context)
     val tvTitle = TextView(context)
     val tvArtist = TextView(context)
+    private val sourceIcon = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        imageAlpha = 255
+    }
+    private val sourceBadge = FrameLayout(context).apply {
+        visibility = View.GONE
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        // ★ 2026-11-28：黑色圆形底已移除（用户要求"直接把黑底去了"）——
+        //   角标只显示应用图标本体，直接叠在专辑封面右下角。
+    }
+    private var badgePackageName: String? = null
+    private var isEmptyState = false
+
+    /** 封面容器：背景随渲染状态切换 —— 有封面垫原紫粉渐变，无封面（音符态）透明 */
+    private lateinit var albumFrame: FrameLayout
 
     /** ★ v3.13.11：当前生效的字号缓存（避免每次 onMeasure 都 setTextSize 触发 requestLayout 死循环） */
     private var curTitlePx = -1f
@@ -376,8 +490,9 @@ class DockMusicView @JvmOverloads constructor(
         setPadding(SIDE_GAP_PX, 0, rightPadding, 0)
 
         // 封面（占位是紫粉渐变 + 音符）
-        val albumFrame = FrameLayout(context)
-        albumFrame.background = androidx.core.content.ContextCompat.getDrawable(context, R.drawable.bg_album)
+        // ★ 2026-11-28：无封面（无来源）时背景透明只显示音符，不再垫紫粉渐变；
+        //   有封面时恢复原渐变底（被位图盖住，保持原状）。背景随渲染状态切换，见 render/renderEmpty。
+        albumFrame = FrameLayout(context)
         albumFrame.addView(
             album, FrameLayout.LayoutParams(albumSize, albumSize, Gravity.CENTER)
                 .apply { album.scaleType = ImageView.ScaleType.CENTER_CROP }
@@ -391,6 +506,23 @@ class DockMusicView @JvmOverloads constructor(
         )
         noteOverlay.setImageResource(R.drawable.ic_music_note)
         noteOverlay.setColorFilter(DockIconView.fgColor)
+        val badgeSize = SOURCE_BADGE_SIZE_PX.coerceAtMost(albumSize)
+        // 媒体来源图标贴在专辑图的右下角（右边、下边都不留内缩）。
+        // 黑底圆已移除：只显示应用图标本体。
+        val badgeInset = 0
+        // ★ 2026-11-28：用户指定图标尺寸 18px。
+        val sourceIconSize = 18
+        sourceBadge.addView(
+            sourceIcon,
+            FrameLayout.LayoutParams(sourceIconSize, sourceIconSize, Gravity.CENTER)
+        )
+        albumFrame.addView(
+            sourceBadge,
+            FrameLayout.LayoutParams(badgeSize, badgeSize, Gravity.BOTTOM or Gravity.END).apply {
+                marginEnd = badgeInset
+                bottomMargin = badgeInset
+            }
+        )
         addView(albumFrame, LayoutParams(albumSize, albumSize).apply {
             marginEnd = (9 * iconScale).toInt()
         })
@@ -411,6 +543,7 @@ class DockMusicView @JvmOverloads constructor(
         tvArtist.includeFontPadding = false
         tvArtist.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11f * textScale)
         tvArtist.setTextColor(DockIconView.fgColorDim)
+        tvArtist.typeface = AppFont.regular(context)
         tvArtist.maxLines = 1
         tvArtist.ellipsize = android.text.TextUtils.TruncateAt.END
         tvArtist.text = ""
@@ -458,7 +591,7 @@ class DockMusicView @JvmOverloads constructor(
         //   歌名 295px→14px、500px→20px；歌手 295px→11px、500px→14px（线性）
         //   ※ setTextSize 每次调用都会 requestLayout，必须「值变了才设」，
         //     否则在 onMeasure 里会陷入 measure → requestLayout → measure 死循环。
-        val titlePx = lerp(cardW, TITLE_MIN_PX, TITLE_MAX_PX) * textScale
+        val titlePx = lerp(cardW, TITLE_MIN_PX, TITLE_MAX_PX) * (if (isEmptyState) 0.95f else 1f) * textScale
         if (curTitlePx != titlePx) {
             curTitlePx = titlePx
             tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, titlePx)
@@ -479,15 +612,37 @@ class DockMusicView @JvmOverloads constructor(
     }
 
     fun renderEmpty() {
+        val changed = !isEmptyState
+        isEmptyState = true
         album.visibility = View.GONE
         noteOverlay.visibility = View.VISIBLE
+        // ★ 无来源（无封面）：背景透明，只显示音符，不再垫紫粉渐变
+        albumFrame.background = null
+        updateSourceBadge(null)
         tvTitle.text = "暂无播放"
-        tvArtist.text = "点此打开播放器"
+        tvTitle.gravity = Gravity.CENTER
+        tvArtist.text = ""
+        tvArtist.visibility = View.GONE
         btnPlay.visibility = View.INVISIBLE
+        if (changed) requestLayout()
+    }
+
+    private fun updateSourceBadge(packageName: String?) {
+        val source = packageName?.takeIf { it.isNotBlank() }
+        if (badgePackageName == source) return
+        badgePackageName = source
+        val icon = when (source) {
+            null -> null
+            "io.dushu.car" -> context.getDrawable(R.drawable.ic_carplay_source)
+            else -> runCatching { context.packageManager.getApplicationIcon(source) }.getOrNull()
+        }
+        sourceIcon.setImageDrawable(icon)
+        sourceBadge.visibility = if (icon != null) View.VISIBLE else View.GONE
     }
 
     companion object {
         private const val SIDE_GAP_PX = 15
+        private const val SOURCE_BADGE_SIZE_PX = 30
 
         /** ★ v3.13.9：播放键自适应规格（px），用户指定 ——
          *  卡宽 295 → 图标 32 / 热区 70；卡宽 500 → 图标 40 / 热区 100，中间线性
@@ -518,20 +673,35 @@ class DockMusicView @JvmOverloads constructor(
         title: String,
         artist: String,
         art: android.graphics.Bitmap?,
-        playing: Boolean
+        playing: Boolean,
+        sourcePackageName: String?
     ) {
         if (art != null) {
             album.setImageBitmap(art)
             album.visibility = View.VISIBLE
             noteOverlay.visibility = View.GONE
+            // 有封面：恢复原紫粉渐变底（被位图盖住，保持原状）
+            if (albumFrame.background == null) {
+                albumFrame.background = androidx.core.content.ContextCompat.getDrawable(
+                    context, R.drawable.bg_album
+                )
+            }
         } else {
             album.setImageDrawable(null)
             album.visibility = View.GONE
             noteOverlay.visibility = View.VISIBLE
+            // ★ 无封面（无来源）：背景透明，只显示音符
+            albumFrame.background = null
         }
+        val changed = isEmptyState
+        isEmptyState = false
+        updateSourceBadge(sourcePackageName)
+        tvTitle.gravity = Gravity.START
         tvTitle.text = title.ifBlank { "未知曲目" }
+        tvArtist.visibility = View.VISIBLE
         tvArtist.text = artist.ifBlank { "—" }
         btnPlay.visibility = View.VISIBLE
         btnPlay.setIcon(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+        if (changed) requestLayout()
     }
 }

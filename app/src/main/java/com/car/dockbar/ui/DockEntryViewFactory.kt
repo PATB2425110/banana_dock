@@ -22,7 +22,7 @@ import com.car.dockbar.vehicle.VehicleController
  * 生成出来的 Dock 条目 View 附带"数据绑定类型"，
  * 服务据此在车辆信号/媒体信息变化时刷新对应控件。
  */
-enum class BindKind { NONE, TEMP_DRIVER, TEMP_PASSENGER, FAN, MUSIC, LYRIC, RECIRC, VENT, SEAT_HEAT, SEAT, AIR, DEFROST_FRONT, DEFROST_REAR, STEERING_HEAT, VOLUME }
+enum class BindKind { NONE, TEMP_DRIVER, TEMP_PASSENGER, FAN, FAN_ICON, MUSIC, LYRIC, RECIRC, VENT, SEAT_HEAT, SEAT, AIR, DEFROST_FRONT, DEFROST_REAR, STEERING_HEAT, VOLUME }
 
 data class BuiltEntry(
     val view: View,
@@ -81,7 +81,7 @@ class DockEntryViewFactory(
     private val barHeightPx = Prefs.dockHeightPx(ctx)
 
     companion object {
-        const val HOME_TOUCH_WIDTH_PX = 130
+        const val HOME_TOUCH_WIDTH_PX = 140
         private const val HOME_TOUCH_HEIGHT_PX = 128
 
         /**
@@ -89,6 +89,12 @@ class DockEntryViewFactory(
          * v3.13.7 = 250px；★ v3.13.9 = **220px 恒定**。
          */
         const val FAN_COMBO_FIXED_WIDTH_PX = 220
+
+        /** 独立风速图标宽度：140px */
+        const val FAN_ICON_FIXED_WIDTH_PX = 140
+
+        /** 拆分后的主驾温度 / 副驾温度按钮锁定宽度：120px */
+        const val TEMP_VALUE_LOCKED_WIDTH_PX = 120
 
         /**
          * ★ v3.13.9：**D08 的 ± 箭头图标 = 40px**（用户指定）。
@@ -203,7 +209,10 @@ class DockEntryViewFactory(
                 onClickValue = { v -> onShowAirQuality(v, true) },
                 // ★ 长按主驾温度 = 切 AC 并弹 AC 状态弹窗
                 onLongValue = { onToggleAcLong() },
-                bind = BindKind.TEMP_DRIVER
+                bind = BindKind.TEMP_DRIVER,
+                mainPx = 25f * 1.2f * textScale,
+                subPx = 16f * 1.2f * textScale,
+                unitPx = 12f * 1.2f * textScale
             )
 
             Builtin.TEMP_PASSENGER_COMBO -> comboValue(
@@ -212,7 +221,10 @@ class DockEntryViewFactory(
                 onPlus = { VehicleController.tempStep(ctx, false, 1) },
                 onClickValue = { v -> onShowAirQuality(v, false) },
                 onLongValue = { onToggleDualSync() },
-                bind = BindKind.TEMP_PASSENGER
+                bind = BindKind.TEMP_PASSENGER,
+                mainPx = 25f * 1.2f * textScale,
+                subPx = 16f * 1.2f * textScale,
+                unitPx = 12f * 1.2f * textScale
             )
 
             // ★ v3.13.5：D08 风速组合按钮**整体宽度锁死 200px**（用户要求）。
@@ -232,6 +244,19 @@ class DockEntryViewFactory(
                 fixedWidthPx = FAN_COMBO_FIXED_WIDTH_PX,
                 arrowPx = FAN_COMBO_ARROW_PX
             )
+
+            Builtin.FAN_ICON -> {
+                val v = FanDockButton(ctx, iconPx)
+                v.setOnClickListener {
+                    if (!VehicleController.state.fanAuto && VehicleController.state.fanLevel <= 0) {
+                        VehicleController.fanStep(ctx, 1)
+                    } else {
+                        VehicleController.setFanOff(ctx)
+                    }
+                }
+                v.setOnLongClickListener { VehicleController.toggleFanAuto(ctx); true }
+                BuiltEntry(v, sp, sep, BindKind.FAN_ICON, fixedWidthPx = FAN_ICON_FIXED_WIDTH_PX)
+            }
 
             // ★ v1.4.34：座椅按钮单击 → 座椅弹窗（通风/加热档位，不再进座椅设置 App）
             Builtin.SEAT -> BuiltEntry(
@@ -257,10 +282,14 @@ class DockEntryViewFactory(
 
             Builtin.TEMP_DRIVER -> BuiltEntry(
                 value(
-                    onClick = { onToggleHvac() },
-                    onLong = { VehicleController.toggleAc(ctx) }
+                    onClick = { v -> onShowAirQuality(v, true) },
+                    onLong = { onToggleAcLong() },
+                    mainPx = 25f * 1.2f * textScale,
+                    subPx = 16f * 1.2f * textScale,
+                    unitPx = 12f * 1.2f * textScale
                 ),
-                sp, sep, BindKind.TEMP_DRIVER
+                sp, sep, BindKind.TEMP_DRIVER,
+                lockedWidthPx = TEMP_VALUE_LOCKED_WIDTH_PX
             )
 
             Builtin.TEMP_DOWN_PASSENGER -> BuiltEntry(
@@ -279,10 +308,14 @@ class DockEntryViewFactory(
 
             Builtin.TEMP_PASSENGER -> BuiltEntry(
                 value(
-                    onClick = { onToggleHvac() },
-                    onLong = { onToggleDualSync() }
+                    onClick = { v -> onShowAirQuality(v, false) },
+                    onLong = { onToggleDualSync() },
+                    mainPx = 25f * 1.2f * textScale,
+                    subPx = 16f * 1.2f * textScale,
+                    unitPx = 12f * 1.2f * textScale
                 ),
-                sp, sep, BindKind.TEMP_PASSENGER
+                sp, sep, BindKind.TEMP_PASSENGER,
+                lockedWidthPx = TEMP_VALUE_LOCKED_WIDTH_PX
             )
 
             Builtin.AIR -> {
@@ -408,6 +441,16 @@ class DockEntryViewFactory(
                     MediaBridge.next()
                     true
                 }
+                // ── ★ 2026-11-28：长按音乐条 = 切换歌词悬浮窗（沿用快捷应用的长按机制）──
+                //   歌词显示开启时长按 = 关闭；关闭时长按 = 开启（LyricWindows.toggle 按
+                //   LyricOverlayService.alive 判定）。返回 true 消费事件，不再触发单击的
+                //   「打开播放器」。播放键自己的长按（下一曲）是子 view 独立处理，互不影响。
+                m.setOnLongClickListener {
+                    onInteraction()
+                    val on = LyricWindows.toggle(ctx)
+                    Logx.d(if (on) "音乐卡长按：歌词悬浮窗已开启" else "音乐卡长按：歌词悬浮窗已关闭")
+                    true
+                }
                 BuiltEntry(m, sp, sep, BindKind.MUSIC,
                     flexMinPx = MUSIC_MIN_WIDTH_PX, flexMaxPx = MUSIC_MAX_WIDTH_PX)
             }
@@ -467,11 +510,17 @@ class DockEntryViewFactory(
         return v
     }
 
-    private fun value(onClick: () -> Unit, onLong: () -> Unit): DockValueView {
-        val v = DockValueView(ctx, 25f * textScale, 16f * textScale, 12f * textScale)
+    private fun value(
+        onClick: (View) -> Unit,
+        onLong: () -> Unit,
+        mainPx: Float = 25f * textScale,
+        subPx: Float = 16f * textScale,
+        unitPx: Float = 12f * textScale
+    ): DockValueView {
+        val v = DockValueView(ctx, mainPx, subPx, unitPx)
         v.setOnClickListener {
             onInteraction()
-            onClick()
+            onClick(v)
         }
         v.setOnLongClickListener {
             onInteraction()
@@ -500,7 +549,10 @@ class DockEntryViewFactory(
          * ★ v3.13.9：± 箭头图标尺寸（px）。默认 = iconPx（65×图标缩放）；
          * D08 风速组合传固定 40px（用户指定）。温度组合不传、维持 65px。
          */
-        arrowPx: Int = iconPx
+        arrowPx: Int = iconPx,
+        mainPx: Float = 25f * textScale,
+        subPx: Float = 16f * textScale,
+        unitPx: Float = 12f * textScale
     ): BuiltEntry {
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -513,7 +565,7 @@ class DockEntryViewFactory(
             onInteraction()
             onMinus()
         }
-        val value = DockValueView(ctx, 25f * textScale, 16f * textScale, 12f * textScale)
+        val value = DockValueView(ctx, mainPx, subPx, unitPx)
         value.setOnClickListener {
             onInteraction()
             // 锚点 = 整个组合按钮，弹窗贴着它弹出

@@ -103,7 +103,7 @@ internal class CabinTemperatureLabel(
     }
 
     companion object {
-        private const val TEXT_RIGHT_INSET_PX = 115
+        private const val TEXT_RIGHT_INSET_PX = 230
         private const val TEXT_TOP_PX = 22f
         private const val TEXT_SIZE_PX = 25f
         private val windowTopPx = TEXT_TOP_PX.toInt()

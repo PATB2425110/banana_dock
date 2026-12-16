@@ -5,7 +5,9 @@
     android:height="64dp"
     android:viewportWidth="64"
     android:viewportHeight="64">
-    <group>
+    <group
+        android:translateX="3.2"
+        android:translateY="3.2">
         <clip-path android:pathData="M0,0h64v64h-64z" />
         <path
             android:fillColor="@color/dock_climate_outline"
@@ -15,6 +17,6 @@
         <path
             android:fillColor="@color/settings_accent"
             android:fillType="evenOdd"
-            android:pathData="M13.5996,14.4C13.5996,14.4 17.9084,16.9043 19.632,19.4086C20.9578,21.3349 21.2637,22.6686 21.3343,23.8118H17.082L23.3408,30.4L29.5996,23.8118H24.7291C24.4023,20.3468 23.3311,18.7414 21.3555,16.9043C19.2011,14.9009 13.5996,14.4 13.5996,14.4Z" />
+            android:pathData="M23.3408,30.4L18.8608,25.28H21.7408C21.7408,25.28 22.0608,19.52 23.3408,14.4C24.6208,19.52 24.9408,25.28 24.9408,25.28H27.8208L23.3408,30.4Z" />
     </group>
 </vector>

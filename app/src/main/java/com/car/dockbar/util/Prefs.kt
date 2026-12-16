@@ -169,6 +169,20 @@ object Prefs {
     fun tempStep(ctx: Context) = sp(ctx).getFloat("temp_step_v2", 1.0f)
     fun setTempStep(ctx: Context, v: Float) = sp(ctx).edit().putFloat("temp_step_v2", v).apply()
 
+    /** 每次有效点火周期：车外高于25℃自动通风 / 低于15℃自动加热（集成开关）。 */
+    fun autoSeatComfort(ctx: Context): Boolean {
+        val s = sp(ctx)
+        if (s.contains("auto_seat_comfort")) return s.getBoolean("auto_seat_comfort", true)
+        return autoSeatVentHot(ctx) || autoSeatHeatCold(ctx)
+    }
+    fun setAutoSeatComfort(ctx: Context, v: Boolean) {
+        sp(ctx).edit()
+            .putBoolean("auto_seat_comfort", v)
+            .putBoolean("auto_seat_vent_hot", v)
+            .putBoolean("auto_seat_heat_cold", v)
+            .apply()
+    }
+
     /** 每次有效点火周期：车外高于25℃，主驾通风未开启时自动开3档。 */
     fun autoSeatVentHot(ctx: Context) = sp(ctx).getBoolean("auto_seat_vent_hot", true)
     fun setAutoSeatVentHot(ctx: Context, v: Boolean) =
@@ -179,7 +193,15 @@ object Prefs {
     fun setAutoSeatHeatCold(ctx: Context, v: Boolean) =
         sp(ctx).edit().putBoolean("auto_seat_heat_cold", v).apply()
 
-    /** Once per D-gear entry; opt-in and independent of seat automation. */
+    /** Smart Auto Hold：R 档自动关闭 Auto Hold，D 档车速超过 15km/h 自动开启 Auto Hold。 */
+    fun smartAutoHold(ctx: Context) = sp(ctx).getBoolean("smart_auto_hold", false)
+    fun setSmartAutoHold(ctx: Context, v: Boolean) =
+        sp(ctx).edit().putBoolean("smart_auto_hold", v).apply()
+
+    /**
+     * Once per gear entry, opt-in and independent of seat automation.
+     * Drives both episodes under one switch: D 档 → 外循环，P 档 → 内循环。
+     */
     fun autoDriveOutside(ctx: Context) = sp(ctx).getBoolean("auto_drive_outside", false)
     fun setAutoDriveOutside(ctx: Context, value: Boolean) =
         sp(ctx).edit().putBoolean("auto_drive_outside", value).apply()
@@ -236,29 +258,21 @@ object Prefs {
 
     // ---------------- 车控诊断开关（排查闪退用） ----------------
     /**
-     * 是否启用事件监听（registerFunctionValueWatcher）。
-     * 默认关闭：仅靠定时轮询刷新，避开「动态代理 watcher 被原生 HAL 回调时拖崩进程」的已知问题
-     * （这类 native 崩溃 runCatching 兜不住，表现为「打开约 1 秒就闪退」）。
-     * 排查时单独打开它，即可验证是不是 watcher 引发的崩溃。
-     */
-    /**
      * 是否注册车控事件监听（registerFunctionValueWatcher）。
      *
-     * ★ 默认 **false**。
+     * ★ 2026-11-27 起 **默认 true**（用户决策）：车机系统侧 / 实体按键改动 HVAC 时，
+     *   watcher 回调即时推送显示；关闭则只能靠 2.5 秒轮询，实体按键调风速有 0~2.5s 延迟。
      *
-     * 真车取证（2026-10-20，CX11，v1.4.47 → v1.4.49）：
+     * ⚠ 历史取证（2026-10-20，CX11，v1.4.47 → v1.4.49）仍然成立，保留作参考：
      *  - v1.4.47 监听列表含温度 → 11 次崩溃里 9 次的最后一行是温度回调；
      *  - v1.4.49 把温度剔除后 **照样崩**，崩点移到座椅 / A-C / 风向回调；
-     *  - 崩溃信号是 **SIGABRT（signal 6, si_code -6）**，不是 SIGSEGV —— 说明是厂商库
-     *    主动 `abort()`，而不是野指针。结合「系统 App 能正常用 watcher、普通 App 一回调就死」，
-     *    基本可判定为厂商库对调用方身份的断言。
+     *  - 崩溃信号是 **SIGABRT（signal 6, si_code -6）**，厂商库对普通 App 调用方主动 abort。
      *
-     * ⇒ **不是某个通道的问题，是 watcher 回调对普通 App 整体不可用。**
-     *   状态一律靠 2.5 秒轮询（[VehicleController.refresh]），实测轮询全程无崩溃。
-     *
-     * 想验证的用户可在主界面打开；崩一次会被 [com.car.dockbar.App] 自动关回去。
+     * ⇒ 当前车（DCY11）温度 float 回调单独订阅长期安全（已验证）；
+     *   int 通道回调在 DCY11 上属于首次默认开启，若闪退：
+     *   崩一次会被 [com.car.dockbar.App] 的 streak 熔断自动关回轮询，不会死循环。
      */
-    fun vehicleWatcherEnabled(ctx: Context) = sp(ctx).getBoolean("vehicle_watcher_enabled", false)
+    fun vehicleWatcherEnabled(ctx: Context) = sp(ctx).getBoolean("vehicle_watcher_enabled", true)
     fun setVehicleWatcherEnabled(ctx: Context, v: Boolean) =
         sp(ctx).edit().putBoolean("vehicle_watcher_enabled", v).apply()
 

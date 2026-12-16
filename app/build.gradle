@@ -14,8 +14,8 @@ android {
         applicationId "com.car.dockbar"
         minSdk 28
         targetSdk 34
-        versionCode 445
-        versionName "4.0.11"
+        versionCode 450
+        versionName "4.0.16"
         resConfigs "zh", "en"
 
         ndk {
@@ -77,6 +77,27 @@ android {
         variant.outputs.all { output ->
             outputFileName = variant.buildType.name == 'release' ?
                     "Banana_Dock-${variant.versionName}.apk" : "Banana_Dock-${variant.versionName}-debug.apk"
+        }
+        if (variant.buildType.name == 'release') {
+            variant.assembleProvider.configure { task ->
+                task.doLast {
+                    def desktopRoot = new File('C:/Users/17900/Desktop')
+                    if (desktopRoot.exists()) {
+                        def targetDir = new File(desktopRoot, '饺子互联/DOCCCK/Banana_Dock')
+                        targetDir.mkdirs()
+                        variant.outputs.each { output ->
+                            def apk = output.outputFile
+                            if (apk.exists()) {
+                                copy {
+                                    from apk
+                                    into targetDir
+                                }
+                                println("Copied release APK to ${new File(targetDir, apk.name).absolutePath}")
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -12,7 +12,7 @@ enum class BgMode(val key: String, val label: String) {
     SOLID("solid", "纯色"),
     TRANSPARENT("transparent", "透明"),
     GRADIENT("gradient", "渐变"),
-    BLUR("blur", "模糊");
+    BLUR("blur", "苹果玻璃");
 
     companion object {
         fun of(key: String?): BgMode = values().firstOrNull { it.key == key } ?: GRADIENT

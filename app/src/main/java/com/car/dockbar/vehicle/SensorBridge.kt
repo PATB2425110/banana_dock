@@ -41,6 +41,9 @@ object SensorBridge {
     const val PM25_INDOOR = 0x100300      // 车内 PM2.5
     const val PM25_AMBIENT = 0x100200     // 车外 PM2.5
 
+    const val CAR_SPEED = 0x100100        // ISensor.SENSOR_TYPE_CAR_SPEED (m/s)
+    const val CAR_SPEED_IPK = 0x101a00    // ISensor.SENSOR_TYPE_CAR_SPEED_FROM_IPK (m/s)
+
     // ★★ v1.4.72：**事件量**（用 getSensorEvent 读，不是 getSensorLatestValue）
     /** 点火状态：OFF / ACC / ON / START */
     const val IGNITION_STATE = 0x200100
@@ -179,7 +182,21 @@ object SensorBridge {
     }
 
     /** ★ v1.4.72：当前点火状态（null = 读不到；否则用 [Ignition.label] 转文字） */
+    /** ★ v1.4.72：当前点火状态（null = 读不到；否则用 [Ignition.label] 转文字） */
     fun readIgnitionState(): Int? = normalizeIgnition(readEvent(IGNITION_STATE))
+
+    /** 读取车速（km/h）；0.0f 为合法静止车速，仅剔除 NaN / 无效哨兵。 */
+    fun readSpeedKph(): Float? {
+        val m = latestMethod ?: return null
+        val s = sensorMgr ?: return null
+        for (id in intArrayOf(CAR_SPEED_IPK, CAR_SPEED)) {
+            val raw = runCatching { m.invoke(s, id) as? Float }.getOrNull() ?: continue
+            if (!raw.isFinite() || raw < 0f || raw == Float.MIN_VALUE || raw >= Float.MAX_VALUE) continue
+            val kph = raw * 3.6f
+            if (kph in 0f..999f) return kph
+        }
+        return null
+    }
 
     /** ISensorEvent constants from the shipped ECarX SDK; never mask unknown raw values. */
     internal fun normalizeIgnition(raw: Int?): Int? = when (raw) {

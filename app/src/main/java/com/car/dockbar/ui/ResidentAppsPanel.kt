@@ -199,6 +199,7 @@ internal class ResidentAppsPanel(
     private fun text(value: String, size: Float, secondary: Boolean = false) = TextView(activity).apply {
         text = value
         textSize = size
+        typeface = AppFont.regular(activity)
         includeFontPadding = false
         setTextColor(color(if (secondary) R.color.settings_secondary else R.color.settings_text))
     }
@@ -221,6 +222,7 @@ private class ResidentAppTile(context: Context, private val app: ResidentAppItem
     private val name = TextView(context).apply {
         text = app.label
         textSize = 13f
+        typeface = AppFont.regular(context)
         gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         maxLines = 2
         ellipsize = android.text.TextUtils.TruncateAt.END

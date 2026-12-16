@@ -5,7 +5,9 @@
     android:height="64dp"
     android:viewportWidth="64"
     android:viewportHeight="64">
-    <group>
+    <group
+        android:translateX="3.2"
+        android:translateY="3.2">
         <clip-path android:pathData="M0,0h64v64h-64z" />
         <path
             android:fillColor="@color/dock_climate_outline"

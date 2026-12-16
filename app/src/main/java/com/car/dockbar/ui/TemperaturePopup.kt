@@ -27,7 +27,7 @@ import com.car.dockbar.vehicle.VehicleController
  * 布局（按用户示意图）：
  *  左栏：温度档位竖排列表（15.5~28.5℃，步进 0.5），当前温度对应档位蓝字高亮，点某项直接设温；
  *  右栏 主驾：前挡加热 / 后挡加热 / 极速降温 / 极速升温 / 方向盘加热（档位）
- *  右栏 副驾：双温同步 / 车内温度 / 高于25°通风 / 低于15°加热
+ *  右栏 副驾：双温同步 / 车内温度 / 自动通风/加热 / Smart Auto Hold / 自动内外循环
  *
  * 遵循 [DockPopupChrome] 统一规范，风格与 [AirDirectionPopup] 一致：
  *  bg_card 圆角卡、贴着触发图标、点弹窗外面关闭、无 × 按钮、5 秒自动消失。
@@ -49,7 +49,7 @@ class TemperaturePopup(
 
     private val main = Handler(Looper.getMainLooper())
     private val dismissRunnable = Runnable { hide() }
-    private val AUTO_DISMISS_MS = 8000L
+    private val AUTO_DISMISS_MS = 5000L
 
     // 左栏：标准 ScrollView 滚轮 —— 完整温度档位（15.5~28.5 步进 0.5），滚动停止后居中项生效
     // ★ v1.4.41 高亮改「固定居中半透明遮罩」：颜色不再跟字走（滑快了会错位），
@@ -101,8 +101,8 @@ class TemperaturePopup(
     // 右栏 副驾
     private var btnDualSync: TextView? = null
     private var btnCabinTemp: TextView? = null
-    private var btnVentHot: TextView? = null
-    private var btnHeatCold: TextView? = null
+    private var btnAutoSeat: TextView? = null
+    private var btnSmartAutoHold: TextView? = null
     private var btnDriveOutside: TextView? = null
 
     var onDismissed: (() -> Unit)? = null
@@ -136,10 +136,11 @@ class TemperaturePopup(
     }
 
     private fun buildAndShow(anchor: View?) {
-        computeScale(ctx, 270)
-        wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val isDriver = zone == ZONE_DRIVER
         isDriverZone = isDriver
+        // 自然高度估算（用于自适应缩放）：标题 + 左栏 5 格(220dp) 与右栏 5 个按钮，取较大者 ≈ 270dp
+        computeScale(ctx, 270)
+        wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -150,11 +151,19 @@ class TemperaturePopup(
         }
 
         // 标题行（统一规范：不放 × 关闭按钮）
+        // ★ 2026-11-28：标题与左栏温度滚轮的数字列对齐 ——
+        //   文字「主驾温度/副驾温度」恒 4 字（60dp），paddingStart = dp(18)
+        //   使文字中心落在 dp(12+18+30)=dp(60) = 滚轮中心（dp(12)+96/2）。
+        //   注意：标题必须保持 MATCH_PARENT —— 用固定 96dp 窄条时，card 的
+        //   CENTER_HORIZONTAL 会被窄子项继承，实测导致弹窗宽度塌缩、右栏按钮列
+        //   被窗口裁掉（用户反馈"只显示温度调节"），已弃用该方案。
         card.addView(TextView(ctx).apply {
             text = if (isDriver) "主驾温度" else "副驾温度"
             setTextColor(DockIconView.popupFg)
             textSize = sp(15f)
             typeface = AppFont.bold(ctx)
+            gravity = Gravity.START
+            setPadding(dp(18), 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -256,7 +265,7 @@ class TemperaturePopup(
             // ── [P04] 极速升温（★ v3.13.12 新增，紧跟极速降温下面）──
             val fastHeat = funcBtn("极速升温") { VehicleController.fastHeat(ctx); resetTimer() }
             // ── [P05] 方向盘加热 ────────────────────
-            btnSteerHeat = funcBtn("方向盘加热 关") { VehicleController.steeringHeatCycle(ctx); resetTimer() }
+            btnSteerHeat = funcBtn("方向盘加热") { VehicleController.steeringHeatCycle(ctx); resetTimer() }
             rightCol.addView(btnDefrostFront, funcLp())
             rightCol.addView(btnDefrostRear, funcLp())
             rightCol.addView(fastCool, funcLp())
@@ -280,27 +289,31 @@ class TemperaturePopup(
                 onCabinTemperatureDisplayChanged?.invoke()
                 resetTimer()
             }
-            // ── [P07] 高于 25℃ 自动开主驾通风 ────────
-            btnVentHot = funcBtn("高于25°通风") {
-                Prefs.setAutoSeatVentHot(ctx, !Prefs.autoSeatVentHot(ctx))
+            // ── [P07] 自动通风/加热（高于25°主驾通风 / 低于15°主副驾加热） ──
+            btnAutoSeat = funcBtn("自动通风/加热") {
+                val next = !Prefs.autoSeatComfort(ctx)
+                Prefs.setAutoSeatComfort(ctx, next)
+                Logx.d("自动通风/加热 → ${if (next) "开启" else "关闭"}")
                 VehicleController.refresh(ctx)
                 render(VehicleController.state)
                 resetTimer()
             }
-            // ── [P08] 低于 15℃ 自动开主/副驾加热 ────
-            btnHeatCold = funcBtn("低于15°加热") {
-                Prefs.setAutoSeatHeatCold(ctx, !Prefs.autoSeatHeatCold(ctx))
+            // ── [P08] Smart Auto Hold（R 档关 / D 档车速>15 开） ──
+            btnSmartAutoHold = funcBtn("Smart Auto Hold") {
+                val next = !Prefs.smartAutoHold(ctx)
+                Prefs.setSmartAutoHold(ctx, next)
+                Logx.d("Smart Auto Hold → ${if (next) "开启" else "关闭"}")
                 VehicleController.refresh(ctx)
                 render(VehicleController.state)
                 resetTimer()
             }
             rightCol.addView(btnDualSync, funcLp())
             rightCol.addView(btnCabinTemp, funcLp())
-            rightCol.addView(btnVentHot, funcLp())
-            rightCol.addView(btnHeatCold, funcLp())
-            btnDriveOutside = funcBtn("D档自动外循环 关") {
+            rightCol.addView(btnAutoSeat, funcLp())
+            rightCol.addView(btnSmartAutoHold, funcLp())
+            btnDriveOutside = funcBtn("自动内外循环 关") {
                 Prefs.setAutoDriveOutside(ctx, !Prefs.autoDriveOutside(ctx))
-                Logx.d("D档自动外循环 → ${if (Prefs.autoDriveOutside(ctx)) "开启" else "关闭"}")
+                Logx.d("自动内外循环 → ${if (Prefs.autoDriveOutside(ctx)) "开启" else "关闭"}")
                 VehicleController.refresh(ctx)
                 render(VehicleController.state)
                 resetTimer()
@@ -340,6 +353,7 @@ class TemperaturePopup(
         background = ContextCompat.getDrawable(ctx, R.drawable.bg_item_press)
         minHeight = dp(40)
         minWidth = dp(116)
+        setPadding(dp(10), 0, dp(10), 0)
         isClickable = true
         setOnClickListener { onClick() }
     }
@@ -388,38 +402,32 @@ class TemperaturePopup(
             lastRenderedTemp = current
         }
         if (isDriver) {
-            btnDefrostFront?.let {
-                it.text = if (st.defrostFront) "前挡加热 开" else "前挡加热"
-                it.setActive(st.defrostFront)
-            }
-            btnDefrostRear?.let {
-                it.text = if (st.defrostRear) "后挡加热 开" else "后挡加热"
-                it.setActive(st.defrostRear)
-            }
+            btnDefrostFront?.setActive(st.defrostFront)
+            btnDefrostRear?.setActive(st.defrostRear)
             btnSteerHeat?.let {
-                it.text = if (st.steeringHeat > 0) "方向盘加热 ${st.steeringHeat} 档" else "方向盘加热 关"
+                it.text = if (st.steeringHeat > 0) "方向盘加热 ${st.steeringHeat} 档" else "方向盘加热"
                 it.setActive(st.steeringHeat > 0)
             }
         } else {
             val sync = Prefs.syncTemp(ctx)
             btnDualSync?.let {
-                it.text = if (sync) "双温同步 开" else "双温同步 关"
+                it.text = if (sync) "双温同步" else "双温同步 关"
                 it.setActive(sync)
             }
             renderCabinTemperature()
-            btnVentHot?.let {
-                val on = Prefs.autoSeatVentHot(ctx)
-                it.text = if (on) "高于25°通风 开" else "高于25°通风 关"
+            btnAutoSeat?.let {
+                val on = Prefs.autoSeatComfort(ctx)
+                it.text = if (on) "自动通风/加热" else "自动通风/加热 关"
                 it.setActive(on)
             }
-            btnHeatCold?.let {
-                val on = Prefs.autoSeatHeatCold(ctx)
-                it.text = if (on) "低于15°加热 开" else "低于15°加热 关"
+            btnSmartAutoHold?.let {
+                val on = Prefs.smartAutoHold(ctx)
+                it.text = if (on) "Smart Auto Hold" else "Smart Auto Hold 关"
                 it.setActive(on)
             }
             btnDriveOutside?.let {
                 val on = Prefs.autoDriveOutside(ctx)
-                it.text = "D档自动外循环 ${if (on) "开" else "关"}"
+                it.text = if (on) "自动内外循环" else "自动内外循环 关"
                 it.setActive(on)
             }
         }
@@ -428,7 +436,7 @@ class TemperaturePopup(
     private fun renderCabinTemperature() {
         val button = btnCabinTemp ?: return
         val on = Prefs.showCabinTemperature(ctx)
-        val title = "${CabinTemperatureLabel.readout(ctx)} ${if (on) "开" else "关"}"
+        val title = "${CabinTemperatureLabel.readout(ctx)}${if (on) "" else " 关"}"
         if (button.text.toString() != title) button.text = title
         button.setActive(on)
     }

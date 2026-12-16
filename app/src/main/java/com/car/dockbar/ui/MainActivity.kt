@@ -222,6 +222,7 @@ class MainActivity : AppCompatActivity() {
 
         // ★ v1.5.00：左栏入口 + 右栏内容。先建左栏，再按 extra 选中对应页
         buildNav()
+        AppFont.applyToTree(findViewById(android.R.id.content))
         val target = intent?.getStringExtra(EXTRA_SECTION)
         showPage(if (target.isNullOrBlank()) SECTION_OVERLAY else target)
 
@@ -1349,6 +1350,27 @@ class MainActivity : AppCompatActivity() {
         // 真的闪退过（有上次会话，且没活过 15 秒）才会被 App.onCreate 关回去。
         // 首次安装没有上次会话，不能因为缺少 clean_exit 就关。
         // ── [S20] ⚠ 温度事件监听（实验，可能闪退） ────────────
+        // ★ 2026-11-27：其上新增基础「车控事件监听」开关（默认开）——
+        //   车机系统侧 / 实体按键改动 HVAC 时经 watcher 即时推送显示，
+        //   不再等 2.5 秒轮询（此前实体按键调风速有 0~2.5s 延迟）。
+        addSwitchRow(
+            root, "★ 车控事件监听（关=车机改动靠轮询，有延迟）",
+            Prefs.vehicleWatcherEnabled(this),
+            reloadDock = false
+        ) {
+            Prefs.setVehicleWatcherEnabled(this, it)
+            Logx.w(
+                if (it) "车控事件监听 → 开启（重连车控生效；若闪退下次启动会自动关回）"
+                else "车控事件监听 → 关闭：车机改动仅靠 2.5 秒轮询"
+            )
+            // 立即重连车控，让注册状态与开关一致（与「保存通道配置」同款重连方式）。
+            // watcher 只在车控会话建立时注册一次，不重连的话切换要等下次启动才生效。
+            Thread {
+                runCatching { VehicleBridge.reset() }
+                runCatching { VehicleController.init(this) }
+            }.start()
+        }
+
         addSwitchRow(
             root, "⚠ 温度事件监听（实验，可能闪退）",
             Prefs.vehicleTempWatcherEnabled(this),

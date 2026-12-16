@@ -81,8 +81,14 @@ internal class BackgroundModeTile(context: Context, val mode: BgMode) : View(con
                 paint.shader = null
             }
             BgMode.BLUR -> {
-                paint.color = 0x80808080.toInt()
+                paint.shader = LinearGradient(
+                    0f, rect.top, 0f, rect.bottom,
+                    0x44FFFFFF.toInt(), 0xCC181B22.toInt(), Shader.TileMode.CLAMP
+                )
                 canvas.drawRect(rect, paint)
+                paint.shader = null
+                paint.color = 0x66FFFFFF
+                canvas.drawRect(rect.left, rect.top, rect.right, rect.top + dp(1.5f), paint)
             }
         }
         canvas.restoreToCount(saved)
@@ -107,7 +113,7 @@ internal class BackgroundModeTile(context: Context, val mode: BgMode) : View(con
             BgMode.SOLID -> "统一底色"
             BgMode.TRANSPARENT -> "不绘制底色"
             BgMode.GRADIENT -> "上下渐变"
-            BgMode.BLUR -> "（测试中）"
+            BgMode.BLUR -> "拟真玻璃"
         }
         canvas.drawText(caption, width - dp(19f) - paint.measureText(caption), height - dp(24f), paint)
     }

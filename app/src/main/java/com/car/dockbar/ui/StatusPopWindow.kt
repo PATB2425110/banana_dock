@@ -71,6 +71,7 @@ class StatusPopWindow(private val ctx: Context) {
                     // ★ 用户要求：状态文字放大 1 倍（15sp → 30sp），车机上一眼可读；
                     //   ★ v1.4.91：再放大 1.5 倍 → **45sp**；允许两行（AC 拆到第二行），整体居中
                     textSize = 45f
+                    typeface = AppFont.bold(ctx)
                     maxLines = 2
                     gravity = Gravity.CENTER
                 }

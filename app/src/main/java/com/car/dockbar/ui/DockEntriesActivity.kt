@@ -81,6 +81,7 @@ class DockEntriesActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { bottomMargin = 128 })
         val page = column().apply { setPadding(dp(36), dp(30), dp(36), dp(28)) }
         scroll.addView(page)
+        AppFont.applyToTree(root)
         setContentView(root)
 
         val header = row().apply { gravity = Gravity.CENTER_VERTICAL }
@@ -130,22 +131,55 @@ class DockEntriesActivity : AppCompatActivity() {
         appTabs.addView(personalTab, LinearLayout.LayoutParams(0, dp(44), 1f))
         appTabs.addView(systemTab, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(12) })
         available.addView(appTabs, lp(10))
-        candidateScroll = ScrollView(this).apply { isFillViewport = false }
+        candidateScroll = object : ScrollView(this) {
+            override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean {
+                if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN ||
+                    ev.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
+                    if (canScrollVertically(-1) || canScrollVertically(1)) {
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                }
+                return super.onInterceptTouchEvent(ev)
+            }
+
+            override fun onTouchEvent(ev: android.view.MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN,
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        if (canScrollVertically(-1) || canScrollVertically(1)) {
+                            parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                    }
+                    android.view.MotionEvent.ACTION_UP,
+                    android.view.MotionEvent.ACTION_CANCEL -> {
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                }
+                return super.onTouchEvent(ev)
+            }
+        }.apply {
+            isFillViewport = false
+            isNestedScrollingEnabled = false
+            isScrollbarFadingEnabled = false
+        }
         pool = column()
         candidateScroll.addView(pool)
-        available.addView(candidateScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170)).apply {
-            topMargin = dp(18)
+        available.addView(candidateScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(250)).apply {
+            topMargin = dp(12)
         })
 
-        val edit = card(page)
+        val edit = card(page).apply {
+            setPadding(dp(26), dp(16), dp(26), dp(16))
+            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(14)
+        }
         edit.addView(label("Dock 预览", 21f, bold = true))
-        edit.addView(label("长按图标拖动排序；拖出预览并松手移除，内置控件会回到上方", 13f, true), lp(12))
+        edit.addView(label("长按图标拖动排序；拖出预览并松手移除，内置控件会回到上方", 13f, true), lp(6))
         preview = DockEditorPreviewView(this)
-        edit.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(154)).apply {
-            topMargin = dp(18)
+        edit.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(116)).apply {
+            topMargin = dp(10)
         })
         dragHint = label("长按上方控件拖入预览添加，第三方应用通过右上角单独选择", 13f, true)
-        edit.addView(dragHint, lp(10))
+        edit.addView(dragHint, lp(6))
 
         preview.onPreviewLongPress = { index, shadow ->
             entries.getOrNull(index)?.let { startDrag(preview, DockEditorDrag(it, true), shadow) }
@@ -186,7 +220,7 @@ class DockEntriesActivity : AppCompatActivity() {
         search.visibility = if (showApps) View.VISIBLE else View.GONE
         appTabs.visibility = if (showApps) View.VISIBLE else View.GONE
         candidateScroll.layoutParams = (candidateScroll.layoutParams as LinearLayout.LayoutParams).apply {
-            height = dp(if (showApps) 260 else 170)
+            height = dp(if (showApps) 260 else 250)
         }
         val addedApps = entries.filter { it.kind == "app" }.mapTo(HashSet()) { it.action }
         val availableApps = catalog.filter { it.action !in addedApps && (query.isBlank() ||
@@ -208,10 +242,11 @@ class DockEntriesActivity : AppCompatActivity() {
             }
         }
         poolTitle.text = if (showApps) "添加应用 · ${if (systemCategory) "系统应用" else "个人应用"}" else "可添加控件 · ${candidates.size} 项"
+        poolHint.visibility = if (showApps) View.VISIBLE else View.GONE
         poolHint.text = when {
             showApps && !catalogLoaded -> "正在读取可启动应用…"
             showApps -> "长按应用拖入下方预览；移除只取消入口，不会卸载应用"
-            else -> "仅显示尚未添加的内置图标，长按拖入下方 Dock 预览"
+            else -> ""
         }
         pool.removeAllViews()
         if (candidates.isEmpty()) {
@@ -386,6 +421,7 @@ class DockEntriesActivity : AppCompatActivity() {
         Builtin.DEFROST_FRONT -> R.drawable.ic_defrost
         Builtin.DEFROST_REAR -> R.drawable.ic_rear_defrost
         Builtin.STEERING_HEAT -> R.drawable.ic_sw_heat_03
+        Builtin.FAN_ICON -> R.drawable.ic_fan
         else -> R.drawable.ic_car
     }
 
@@ -425,7 +461,7 @@ class DockEntriesActivity : AppCompatActivity() {
     private fun label(text: String, size: Float, secondary: Boolean = false, bold: Boolean = false) = TextView(this).apply {
         this.text = text
         textSize = if (bold) size else size * 1.3f
-        if (bold) typeface = AppFont.bold(this@DockEntriesActivity)
+        typeface = if (bold) AppFont.bold(this@DockEntriesActivity) else AppFont.regular(this@DockEntriesActivity)
         includeFontPadding = false
         setTextColor(color(if (secondary) R.color.settings_secondary else R.color.settings_text))
     }

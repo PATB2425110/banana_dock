@@ -131,6 +131,7 @@ object VehicleChannels {
     const val FUNC_SEAT_MASSAGE = 0x10050700    // HVAC_FUNC_SEAT_MASSAGE
     const val FUNC_SEAT_MASSAGE_SWITCH = 0x10050a00 // HVAC_FUNC_SEAT_MASSAGE_SWITCH
     const val FUNC_STEERING_WHEEL_HEAT = 0x10090100 // HVAC_FUNC_STEERING_WHEEL_HEAT
+    const val FUNC_AUTO_HOLD = 0x20060400           // IVehicle.SETTING_FUNC_AUTO_HOLD
 
     val ALL: List<VehicleChannel> = listOf(
         VehicleChannel(
@@ -207,6 +208,10 @@ object VehicleChannels {
         VehicleChannel(
             "steering_heat", "方向盘加热", FUNC_STEERING_WHEEL_HEAT, 1, 0, 3,
             "functionId=0x10090100（HVAC_FUNC_STEERING_WHEEL_HEAT），zone=1（主驾），取值 func+0..3"
+        ),
+        VehicleChannel(
+            "auto_hold", "Auto Hold（自动驻车）", FUNC_AUTO_HOLD, ZONE_GLOBAL, 0, 1,
+            "IVehicle.SETTING_FUNC_AUTO_HOLD = 0x20060400，zone=全局 0x80000000，取值 0=关 1=开"
         )
     )
 

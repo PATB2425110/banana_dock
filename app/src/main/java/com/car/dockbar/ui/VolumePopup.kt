@@ -129,6 +129,7 @@ class VolumePopup(private val ctx: Context) {
             text = channel.title
             setTextColor(DockIconView.popupFgDim)
             textSize = sp(13f)
+            typeface = AppFont.regular(ctx)
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -184,7 +185,7 @@ class VolumePopup(private val ctx: Context) {
 
     private fun resetTimer() {
         main.removeCallbacks(dismissRunnable)
-        main.postDelayed(dismissRunnable, 6000L)
+        main.postDelayed(dismissRunnable, 5000L)
     }
 
     private fun colParams(): LinearLayout.LayoutParams =

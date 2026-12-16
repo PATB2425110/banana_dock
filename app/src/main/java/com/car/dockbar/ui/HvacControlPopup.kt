@@ -40,7 +40,7 @@ class HvacControlPopup(private val ctx: Context) {
     private val dismissRunnable = Runnable { hide() }
 
     /** 自动收起超时（毫秒）。每次操作都会把倒计时重新计满。 */
-    private val AUTO_DISMISS_MS = 6000L
+    private val AUTO_DISMISS_MS = 5000L
 
     // --- 各数值 / 按钮控件引用 ---
     private var tvDriverTemp: TextView? = null
@@ -182,6 +182,7 @@ class HvacControlPopup(private val ctx: Context) {
             text = "点击空白处关闭"
             setTextColor(DockIconView.popupFgDim)
             textSize = 11f
+            typeface = AppFont.regular(ctx)
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -290,6 +291,7 @@ class HvacControlPopup(private val ctx: Context) {
             text = label
             setTextColor(DockIconView.popupFgDim)
             textSize = 13f
+            typeface = AppFont.regular(ctx)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 marginEnd = dp(12)
             }

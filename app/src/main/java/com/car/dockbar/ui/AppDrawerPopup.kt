@@ -1,6 +1,8 @@
 package com.car.dockbar.ui
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -44,6 +46,11 @@ class AppDrawerPopup(
     /** 弹窗关闭回调（v1.4.67：用于释放「Dock 常驻」标志） */
     var onDismissed: (() -> Unit)? = null
 
+    // ===== ★ v1.5.x：5 秒超时自动收起（与其余 Dock 弹窗统一规范） =====
+    private val main = Handler(Looper.getMainLooper())
+    private val dismissRunnable = Runnable { dismiss() }
+    private val AUTO_DISMISS_MS = 5000L
+
     /**
      * @param anchor 触发面板的 Dock 图标，用于把面板贴在它附近；为空时退回 Dock 上方居中
      */
@@ -72,9 +79,11 @@ class AppDrawerPopup(
         }.onFailure {
             Logx.e("应用面板显示失败：${it.javaClass.simpleName} ${it.message}", it)
         }
+        resetTimer()
     }
 
     fun dismiss() {
+        main.removeCallbacks(dismissRunnable)
         val view = content ?: return
         content = null
         isShowing = false
@@ -84,6 +93,12 @@ class AppDrawerPopup(
         for (i in slotViews.indices) slotViews[i] = null
         runCatching { windowManager.removeView(view) }
         onDismissed?.invoke()
+    }
+
+    /** 重置 5 秒自动收起计时（每次交互后调用，拖动期间不会被误关） */
+    private fun resetTimer() {
+        main.removeCallbacks(dismissRunnable)
+        main.postDelayed(dismissRunnable, AUTO_DISMISS_MS)
     }
 
     private fun buildContent(): LinearLayout {
@@ -151,6 +166,8 @@ class AppDrawerPopup(
             dragTo = index
             v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             highlightDrag()
+            // ★ 拖动期间不自动收起（否则拖一半弹窗消失）
+            resetTimer()
             Logx.d("快捷应用：长按槽位 $index（${slotApps[index]?.label}），进入拖动")
             true
         }
@@ -220,6 +237,7 @@ class AppDrawerPopup(
             Logx.d("快捷应用：槽位 $from（$whoA）↔ 槽位 $to（$whoB）互换，已保存")
         }
         renderGrid()
+        resetTimer()
     }
 
     /** @param index 槽位 0..5（[slotApps] 里为 null 就是空位） */

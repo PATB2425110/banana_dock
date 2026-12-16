@@ -1,6 +1,6 @@
 # Banana_Dock · 车机悬浮 Dock
 
-跑在安卓 9（API 28）车机上的悬浮 Dock。当前版本 **4.0.11**（versionCode 445）。
+跑在安卓 9（API 28）车机上的悬浮 Dock。当前版本 **4.0.14**（versionCode 448）。
 
 - 包名：`com.car.dockbar`
 - 应用名：`Banana_Dock`
@@ -106,7 +106,7 @@ Dock 图标管理使用实际 Dock 控件预览：上方显示尚未添加的内
 
 ### 车内温度显示（4.0.9）
 
-点副驾温度弹窗中的「车内温度」可开关屏幕上的读数，默认关闭并记忆设置。文字右沿距屏幕右边 115 px，上沿距屏幕顶部 22 px，字号 25 px，使用 Dock 同款 Lynkco Display Bold，黑白配色也与 Dock 同步。开启后在悬浮服务运行期间常显，关闭弹窗或隐藏 Dock 不会收起文字。读数复用车内传感器 `0x100C00`，没有读数时显示 `--°`；不会写入车控。
+点副驾温度弹窗中的「车内温度」可开关屏幕上的读数，默认关闭并记忆设置。文字右沿距屏幕右边 175 px，上沿距屏幕顶部 22 px，字号 25 px，使用 Dock 同款 Lynkco Display Bold，黑白配色也与 Dock 同步。开启后在悬浮服务运行期间常显，关闭弹窗或隐藏 Dock 不会收起文字。读数复用车内传感器 `0x100C00`，没有读数时显示 `--°`；不会写入车控。
 
 ---
 
@@ -199,7 +199,7 @@ JDK 用 Android Studio 自带的 JBR。`JAVA_HOME` 指到 `C:\Program Files\Andr
 .\gradlew :app:assembleRelease
 ```
 
-产物：`app/build/outputs/apk/release/Banana_Dock-4.0.11.apk`。
+产物：`app/build/outputs/apk/release/Banana_Dock-4.0.14.apk`。
 
 ## 九、文档与验证范围
 

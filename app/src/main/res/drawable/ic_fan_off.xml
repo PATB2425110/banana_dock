@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <!-- 镂空斜杠两侧，保证浅色/深色底都清晰 -->
+    <group>
+        <clip-path
+            android:pathData="M0,0 L64,0 L64,64 L0,64 Z M7,13 L13,7 L57,51 L51,57 Z" />
+        <!-- 中心轴 -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#ffffffff"
+            android:strokeAlpha="0.9"
+            android:strokeWidth="4.2"
+            android:pathData="M32,27.5 A4.5,4.5 0 1,1 32,36.5 A4.5,4.5 0 1,1 32,27.5 Z" />
+        <!-- 上叶片 -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#ffffffff"
+            android:strokeAlpha="0.9"
+            android:strokeWidth="4.2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M29.2,27.8 C28.2,22.5 27.5,14.5 31.5,12.2 C35.5,10.0 42.5,12.5 42.2,17.2 C42.0,21.0 37.5,22.0 35.2,26.8" />
+        <!-- 右叶片 -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#ffffffff"
+            android:strokeAlpha="0.9"
+            android:strokeWidth="4.2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M36.2,29.2 C41.5,28.2 49.5,27.5 51.8,31.5 C54.0,35.5 51.5,42.5 46.8,42.2 C43.0,42.0 42.0,37.5 37.2,35.2" />
+        <!-- 下叶片 -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#ffffffff"
+            android:strokeAlpha="0.9"
+            android:strokeWidth="4.2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M34.8,36.2 C35.8,41.5 36.5,49.5 32.5,51.8 C28.5,54.0 21.5,51.5 21.8,46.8 C22.0,43.0 26.5,42.0 28.8,37.2" />
+        <!-- 左叶片 -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#ffffffff"
+            android:strokeAlpha="0.9"
+            android:strokeWidth="4.2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M27.8,34.8 C22.5,35.8 14.5,36.5 12.2,32.5 C10.0,28.5 12.5,21.5 17.2,21.8 C21.0,22.0 22.0,26.5 26.8,28.8" />
+    </group>
+    <!-- 禁用斜杠 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#ffffffff"
+        android:strokeAlpha="0.9"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:pathData="M11,11 L53,53" />
+</vector>

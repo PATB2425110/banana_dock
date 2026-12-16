@@ -212,6 +212,8 @@ class DockLayout @JvmOverloads constructor(
             is DockIconView -> v.refreshTint()
             is DockValueView -> v.refreshColors()
             is DockMusicView -> v.refreshColors()
+            is VolumeDockButton -> v.refreshColors()
+            is FanDockButton -> v.refreshColors()
             is android.view.ViewGroup ->
                 for (i in 0 until v.childCount) applyPaletteDeep(v.getChildAt(i), light)
         }
