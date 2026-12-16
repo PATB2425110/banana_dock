@@ -17,15 +17,15 @@ class DockIconsTest {
 
     @Test
     fun airDirectionUsesTheBitmask() {
-        assertEquals(R.drawable.ic_blowing_off, airDirectionIcon(0))
-        assertEquals(R.drawable.ic_blowing_off, airDirectionIcon(8))
-        assertEquals(R.drawable.ic_blowing_face, airDirectionIcon(1))
-        assertEquals(R.drawable.ic_blowing_foot, airDirectionIcon(2))
-        assertEquals(R.drawable.ic_blowing_facefoot, airDirectionIcon(3))
-        assertEquals(R.drawable.ic_blowing_window, airDirectionIcon(4))
-        assertEquals(R.drawable.ic_blowing_face_and_window, airDirectionIcon(5))
-        assertEquals(R.drawable.ic_blowing_foot_and_window, airDirectionIcon(6))
-        assertEquals(R.drawable.ic_blowing_all, airDirectionIcon(7))
+        assertEquals(R.drawable.ic_solid_blowing_off, airDirectionIcon(0))
+        assertEquals(R.drawable.ic_solid_blowing_off, airDirectionIcon(8))
+        assertEquals(R.drawable.ic_solid_blowing_face, airDirectionIcon(1))
+        assertEquals(R.drawable.ic_solid_blowing_foot, airDirectionIcon(2))
+        assertEquals(R.drawable.ic_solid_blowing_facefoot, airDirectionIcon(3))
+        assertEquals(R.drawable.ic_solid_blowing_window, airDirectionIcon(4))
+        assertEquals(R.drawable.ic_solid_blowing_face_and_window, airDirectionIcon(5))
+        assertEquals(R.drawable.ic_solid_blowing_foot_and_window, airDirectionIcon(6))
+        assertEquals(R.drawable.ic_solid_blowing_all, airDirectionIcon(7))
     }
 
     @Test
@@ -36,11 +36,11 @@ class DockIconsTest {
         assertEquals(darkOff, levelIcon("seatHeat", 0, true))
         assertNotEquals(lightOff, darkOff)
         assertNotEquals(lightOff, levelIcon("steeringHeat", 0, false))
-        assertEquals(R.drawable.ic_seat_feng_01, levelIcon("vent", 1, false))
-        assertEquals(R.drawable.ic_seat_feng_01_dark, levelIcon("vent", 1, true))
-        assertEquals(R.drawable.ic_seat_feng_03, levelIcon("vent", 3, false))
-        assertEquals(R.drawable.ic_seat_feng_03_dark, levelIcon("vent", 3, true))
-        assertEquals(R.drawable.ic_seat_hot_02, levelIcon("seatHeat", 2, false))
-        assertEquals(R.drawable.ic_sw_heat_off_dark, levelIcon("steeringHeat", 0, true))
+        assertEquals(R.drawable.ic_solid_seat_feng_01, levelIcon("vent", 1, false))
+        assertEquals(R.drawable.ic_solid_seat_feng_01_dark, levelIcon("vent", 1, true))
+        assertEquals(R.drawable.ic_solid_seat_feng_03, levelIcon("vent", 3, false))
+        assertEquals(R.drawable.ic_solid_seat_feng_03_dark, levelIcon("vent", 3, true))
+        assertEquals(R.drawable.ic_solid_seat_hot_02, levelIcon("seatHeat", 2, false))
+        assertEquals(R.drawable.ic_solid_sw_heat_off_dark, levelIcon("steeringHeat", 0, true))
     }
 }

@@ -158,7 +158,7 @@ class IconsSettingsPage(activity: MainActivity, root: LinearLayout) :
                 supportButtonTintList = ContextCompat.getColorStateList(context, R.color.settings_choice_tint)
                 setBackgroundResource(R.drawable.bg_settings_choice)
                 setPaddingRelative(dp(10), dp(4), dp(10), dp(4))
-                val preview = ContextCompat.getDrawable(context, theme.drawable(R.drawable.ic_dock_home))?.mutate()?.apply {
+                val preview = ContextCompat.getDrawable(context, theme.drawable(R.drawable.ic_solid_dock_home))?.mutate()?.apply {
                     setBounds(0, 0, dp(28), dp(28))
                     setTint(textColor)
                 }

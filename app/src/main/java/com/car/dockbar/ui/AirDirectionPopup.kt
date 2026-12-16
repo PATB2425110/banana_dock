@@ -80,13 +80,13 @@ class AirDirectionPopup(private val ctx: Context) {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
-        btnFace = makeIconBtn(R.drawable.ic_blowing_face, "吹脸").apply {
+        btnFace = makeIconBtn(R.drawable.ic_solid_blowing_face, "吹脸").apply {
             setOnClickListener { toggle(AirFlowDrawable.FACE) }
         }
-        btnFoot = makeIconBtn(R.drawable.ic_blowing_foot, "吹脚").apply {
+        btnFoot = makeIconBtn(R.drawable.ic_solid_blowing_foot, "吹脚").apply {
             setOnClickListener { toggle(AirFlowDrawable.FOOT) }
         }
-        btnDefrost = makeIconBtn(R.drawable.ic_blowing_window, "吹前挡").apply {
+        btnDefrost = makeIconBtn(R.drawable.ic_solid_blowing_window, "吹前挡").apply {
             setOnClickListener { toggle(AirFlowDrawable.DEFROST) }
         }
         // 顺序：① 吹前挡 ② 吹脸 ③ 吹脚

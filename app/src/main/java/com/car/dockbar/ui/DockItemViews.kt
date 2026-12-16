@@ -109,7 +109,7 @@ class DockIconView @JvmOverloads constructor(
 
 /** 音量按钮：喇叭沿用主栏图标尺寸，媒体档位显示在右下角。 */
 class VolumeDockButton(context: Context, private val iconPx: Int) : FrameLayout(context) {
-    private val icon = DockIconView(context, R.drawable.ic_volume, iconPx)
+    private val icon = DockIconView(context, R.drawable.ic_solid_volume, iconPx)
     private val level = TextView(context).apply {
         setTextColor(DockBarPalette.DEFAULT.text)
         typeface = AppFont.bold(context)
@@ -327,8 +327,8 @@ class DockMusicView @JvmOverloads constructor(
     private var curTitlePx = -1f
     private var curArtistPx = -1f
     // 媒体矢量裁去多余留白，避免 FIT_CENTER 缩小播放、暂停和下一首的可见轮廓。
-    val btnPlay = DockIconView(context, R.drawable.ic_pause, (18 * 1.8f * iconScale).toInt())
-    val btnNext = DockIconView(context, R.drawable.ic_next, (18 * 1.8f * iconScale).toInt()).apply {
+    val btnPlay = DockIconView(context, R.drawable.ic_solid_pause, (18 * 1.8f * iconScale).toInt())
+    val btnNext = DockIconView(context, R.drawable.ic_solid_next, (18 * 1.8f * iconScale).toInt()).apply {
         contentDescription = "下一首"
     }
 
@@ -368,7 +368,7 @@ class DockMusicView @JvmOverloads constructor(
                 Gravity.CENTER
             )
         )
-        noteOverlay.setImageResource(Prefs.dockIconTheme(context).drawable(R.drawable.ic_music_note))
+        noteOverlay.setImageResource(Prefs.dockIconTheme(context).drawable(R.drawable.ic_solid_music_note))
         addView(albumFrame, LayoutParams(albumSize, albumSize).apply {
             marginEnd = (9 * iconScale).toInt()
         })
@@ -511,7 +511,7 @@ class DockMusicView @JvmOverloads constructor(
         setTextIfChanged(tvArtist, artist.ifBlank { "—" })
         btnPlay.visibility = View.VISIBLE
         btnNext.visibility = View.VISIBLE
-        btnPlay.setIcon(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+        btnPlay.setIcon(if (playing) R.drawable.ic_solid_pause else R.drawable.ic_solid_play)
         btnPlay.contentDescription = if (playing) "暂停" else "播放"
     }
 

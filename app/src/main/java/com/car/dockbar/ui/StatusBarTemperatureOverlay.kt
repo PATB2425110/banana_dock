@@ -2,6 +2,7 @@ package com.car.dockbar.ui
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -15,6 +16,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import com.car.dockbar.R
+import com.car.dockbar.dock.DockIconTheme
 import com.car.dockbar.util.Logx
 import com.car.dockbar.util.Prefs
 import com.car.dockbar.vehicle.VehicleController
@@ -36,11 +38,17 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
     private var params: WindowManager.LayoutParams? = null
 
     private val vehicleListener: (VehicleController.State) -> Unit = { refresh() }
+    private val iconThemeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == Prefs.DOCK_ICON_THEME_KEY) {
+            label?.setIconTheme(Prefs.dockIconTheme(service))
+        }
+    }
     private val expiryCheck = Runnable { refresh() }
 
     fun start() {
         if (started) return
         started = true
+        Prefs.sp(service).registerOnSharedPreferenceChangeListener(iconThemeListener)
         VehicleController.addListener(vehicleListener)
     }
 
@@ -60,6 +68,7 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
     fun stop() {
         if (started) {
             started = false
+            Prefs.sp(service).unregisterOnSharedPreferenceChangeListener(iconThemeListener)
             VehicleController.removeListener(vehicleListener)
         }
         main.removeCallbacks(expiryCheck)
@@ -163,16 +172,27 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
         }
+        private val outdoorIconPaint = Paint(textPaint).apply { color = 0xFFFFD166.toInt() }
+        private val cabinIconPaint = Paint(textPaint).apply { color = 0xFF9DDCFF.toInt() }
         private val textMetrics = Paint.FontMetrics()
         private val clockMetrics = Paint.FontMetrics()
         private val iconSize = dp(22).toFloat()
-        private val outdoorIcon = loadIcon(R.drawable.ic_status_temperature_outdoor)
-        private val cabinIcon = loadIcon(R.drawable.ic_status_temperature_cabin)
+        private var iconTheme = Prefs.dockIconTheme(context)
+        private var outdoorIcon = loadIcon(R.drawable.ic_solid_status_temperature_outdoor)
+        private var cabinIcon = loadIcon(R.drawable.ic_solid_status_temperature_cabin)
         private val iconGap = dp(7).toFloat()
         private val groupGap = dp(18).toFloat()
         private val sidePadding = dp(3).toFloat()
         private var ambientText = "--℃"
         private var cabinText = "--℃"
+
+        fun setIconTheme(theme: DockIconTheme) {
+            if (iconTheme == theme) return
+            iconTheme = theme
+            outdoorIcon = loadIcon(R.drawable.ic_solid_status_temperature_outdoor)
+            cabinIcon = loadIcon(R.drawable.ic_solid_status_temperature_cabin)
+            invalidate()
+        }
 
         fun setTemperatures(ambient: String, cabin: String) {
             if (ambientText == ambient && cabinText == cabin) return
@@ -203,18 +223,18 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
                 TEMPERATURE_OFFSET_Y_PX
             val iconCenterY = baseline + (textMetrics.ascent + textMetrics.descent) / 2f
             var x = sidePadding
-            drawIcon(canvas, outdoorIcon, x + iconSize / 2f, iconCenterY)
+            drawIcon(canvas, outdoorIcon, x + iconSize / 2f, iconCenterY, outdoorIconPaint)
             x += iconSize + iconGap
             canvas.drawText(ambientText, x, baseline, textPaint)
             x += textPaint.measureText(ambientText) + groupGap
-            drawIcon(canvas, cabinIcon, x + iconSize / 2f, iconCenterY)
+            drawIcon(canvas, cabinIcon, x + iconSize / 2f, iconCenterY, cabinIconPaint)
             x += iconSize + iconGap
             canvas.drawText(cabinText, x, baseline, textPaint)
         }
 
         private fun loadIcon(resourceId: Int): Bitmap {
-            val drawable = requireNotNull(context.getDrawable(resourceId))
-            // 矢量只栅格化为透明度遮罩，图标与温度文字共用白色和阴影。
+            val drawable = requireNotNull(context.getDrawable(iconTheme.drawable(resourceId)))
+            // 透明度遮罩让 Android 9 的 Canvas 用图标颜色绘制字形，同时保留黑色阴影。
             return Bitmap.createBitmap(drawable.intrinsicWidth, drawable.intrinsicHeight, Bitmap.Config.ALPHA_8).apply {
                 density = Bitmap.DENSITY_NONE
                 drawable.setBounds(0, 0, width, height)
@@ -222,8 +242,8 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
             }
         }
 
-        private fun drawIcon(canvas: Canvas, icon: Bitmap, centerX: Float, centerY: Float) {
-            canvas.drawBitmap(icon, centerX - icon.width / 2f, centerY - icon.height / 2f, textPaint)
+        private fun drawIcon(canvas: Canvas, icon: Bitmap, centerX: Float, centerY: Float, paint: Paint) {
+            canvas.drawBitmap(icon, centerX - icon.width / 2f, centerY - icon.height / 2f, paint)
         }
     }
     private companion object {
