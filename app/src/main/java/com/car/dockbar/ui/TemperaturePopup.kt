@@ -12,6 +12,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.car.dockbar.R
+import com.car.dockbar.dock.defrostFrontIcon
+import com.car.dockbar.dock.defrostRearIcon
 import com.car.dockbar.util.Logx
 import com.car.dockbar.util.Prefs
 import com.car.dockbar.vehicle.SensorBridge
@@ -216,12 +218,14 @@ class TemperaturePopup(
             orientation = LinearLayout.VERTICAL
         }
         if (isDriver) {
-            btnDefrostFront = funcBtn(R.drawable.ic_solid_defrost, "前挡加热") {
+            btnDefrostFront = funcBtn(
+                R.drawable.ic_solid_defrost_off, "前挡加热", preserveIconColors = true
+            ) {
                 VehicleController.toggleDefrostFront(ctx)
                 resetTimer()
             }
             btnDefrostRear = funcBtn(
-                R.drawable.ic_solid_rear_defrost, "后挡加热"
+                R.drawable.ic_solid_rear_defrost_off, "后挡加热", preserveIconColors = true
             ) {
                 VehicleController.toggleDefrostRear(ctx)
                 resetTimer()
@@ -373,10 +377,12 @@ class TemperaturePopup(
         }
         if (isDriver) {
             btnDefrostFront?.let {
+                it.setIcon(defrostFrontIcon(st.defrostFront, darkIcons = false))
                 it.contentDescription = "前挡加热${if (st.defrostFront) "开启" else "关闭"}"
                 it.setActive(st.defrostFront)
             }
             btnDefrostRear?.let {
+                it.setIcon(defrostRearIcon(st.defrostRear, darkIcons = false))
                 it.contentDescription = "后挡加热${if (st.defrostRear) "开启" else "关闭"}"
                 it.setActive(st.defrostRear)
             }

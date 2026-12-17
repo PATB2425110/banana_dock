@@ -26,6 +26,63 @@ class DockIconsTest {
         assertEquals(R.drawable.ic_solid_blowing_face_and_window, airDirectionIcon(5))
         assertEquals(R.drawable.ic_solid_blowing_foot_and_window, airDirectionIcon(6))
         assertEquals(R.drawable.ic_solid_blowing_all, airDirectionIcon(7))
+        assertEquals(R.drawable.ic_solid_blowing_off_dark, airDirectionIcon(0, darkIcons = true))
+        assertEquals(R.drawable.ic_solid_blowing_foot_dark, airDirectionIcon(2, darkIcons = true))
+        assertEquals(R.drawable.ic_solid_blowing_stopped, airDirectionDisplayIcon(2, stopped = true, darkIcons = false))
+        assertEquals(R.drawable.ic_solid_blowing_stopped_dark, airDirectionDisplayIcon(2, stopped = true, darkIcons = true))
+        assertEquals(R.drawable.ic_solid_blowing_foot_dark, airDirectionDisplayIcon(2, stopped = false, darkIcons = true))
+    }
+
+    @Test
+    fun switchIconsFollowStateAndTheme() {
+        assertEquals(R.drawable.ic_solid_defrost, defrostFrontIcon(on = true, darkIcons = false))
+        assertEquals(R.drawable.ic_solid_defrost_dark, defrostFrontIcon(on = true, darkIcons = true))
+        assertEquals(R.drawable.ic_solid_defrost_off, defrostFrontIcon(on = false, darkIcons = false))
+        assertEquals(R.drawable.ic_solid_defrost_off_dark, defrostFrontIcon(on = false, darkIcons = true))
+        assertEquals(R.drawable.ic_solid_rear_defrost, defrostRearIcon(on = true, darkIcons = false))
+        assertEquals(R.drawable.ic_solid_rear_defrost_dark, defrostRearIcon(on = true, darkIcons = true))
+        assertEquals(R.drawable.ic_solid_rear_defrost_off, defrostRearIcon(on = false, darkIcons = false))
+        assertEquals(R.drawable.ic_solid_rear_defrost_off_dark, defrostRearIcon(on = false, darkIcons = true))
+        assertEquals(R.drawable.ic_solid_dock_lyrics, lyricIcon(on = true, darkIcons = false))
+        assertEquals(R.drawable.ic_solid_dock_lyrics_dark, lyricIcon(on = true, darkIcons = true))
+        assertEquals(R.drawable.ic_solid_dock_lyrics_off, lyricIcon(on = false, darkIcons = false))
+        assertEquals(R.drawable.ic_solid_dock_lyrics_off_dark, lyricIcon(on = false, darkIcons = true))
+
+        val solidIcons = listOf(
+            R.drawable.ic_solid_blowing_off,
+            R.drawable.ic_solid_blowing_off_dark,
+            R.drawable.ic_solid_blowing_stopped,
+            R.drawable.ic_solid_blowing_stopped_dark,
+            R.drawable.ic_solid_blowing_face,
+            R.drawable.ic_solid_blowing_face_dark,
+            R.drawable.ic_solid_blowing_foot,
+            R.drawable.ic_solid_blowing_foot_dark,
+            R.drawable.ic_solid_blowing_window,
+            R.drawable.ic_solid_blowing_window_dark,
+            R.drawable.ic_solid_blowing_facefoot,
+            R.drawable.ic_solid_blowing_facefoot_dark,
+            R.drawable.ic_solid_blowing_face_and_window,
+            R.drawable.ic_solid_blowing_face_and_window_dark,
+            R.drawable.ic_solid_blowing_foot_and_window,
+            R.drawable.ic_solid_blowing_foot_and_window_dark,
+            R.drawable.ic_solid_blowing_all,
+            R.drawable.ic_solid_blowing_all_dark,
+            R.drawable.ic_solid_defrost,
+            R.drawable.ic_solid_defrost_dark,
+            R.drawable.ic_solid_defrost_off,
+            R.drawable.ic_solid_defrost_off_dark,
+            R.drawable.ic_solid_rear_defrost,
+            R.drawable.ic_solid_rear_defrost_dark,
+            R.drawable.ic_solid_rear_defrost_off,
+            R.drawable.ic_solid_rear_defrost_off_dark,
+            R.drawable.ic_solid_dock_lyrics,
+            R.drawable.ic_solid_dock_lyrics_dark,
+            R.drawable.ic_solid_dock_lyrics_off,
+            R.drawable.ic_solid_dock_lyrics_off_dark,
+        )
+        solidIcons.forEach { solid ->
+            assertNotEquals(solid, DockIconTheme.APPLE_OUTLINE.drawable(solid))
+        }
     }
 
     @Test

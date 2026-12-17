@@ -12,19 +12,19 @@
         android:strokeLineJoin="round" />
     <path
         android:pathData="M20 50.5 C22.6 46.8 17.4 41.0 20 36.8 C21.8 33.8 20.6 29.8 20 27.0 M16.8 30.2 L20 26.5 L23.2 30.2"
-        android:strokeColor="#F5F5F7"
+        android:strokeColor="#FF9F0A"
         android:strokeWidth="2.9"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
     <path
         android:pathData="M32 50.5 C34.6 46.8 29.4 41.0 32 36.8 C33.8 33.8 32.6 29.8 32 27.0 M28.8 30.2 L32 26.5 L35.2 30.2"
-        android:strokeColor="#F5F5F7"
+        android:strokeColor="#FF9F0A"
         android:strokeWidth="2.9"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
     <path
         android:pathData="M44 50.5 C46.6 46.8 41.4 41.0 44 36.8 C45.8 33.8 44.6 29.8 44 27.0 M40.8 30.2 L44 26.5 L47.2 30.2"
-        android:strokeColor="#F5F5F7"
+        android:strokeColor="#FF9F0A"
         android:strokeWidth="2.9"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />

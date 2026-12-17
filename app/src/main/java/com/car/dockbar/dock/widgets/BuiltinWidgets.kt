@@ -9,8 +9,11 @@ import com.car.dockbar.dock.GestureBinding
 import com.car.dockbar.dock.HitTargets
 import com.car.dockbar.dock.MountedEntry
 import com.car.dockbar.dock.WidgetSpec
-import com.car.dockbar.dock.airDirectionIcon
+import com.car.dockbar.dock.airDirectionDisplayIcon
+import com.car.dockbar.dock.defrostFrontIcon
+import com.car.dockbar.dock.defrostRearIcon
 import com.car.dockbar.dock.levelIcon
+import com.car.dockbar.dock.lyricIcon
 
 import android.content.Context
 import android.view.Gravity
@@ -264,7 +267,7 @@ internal object BuiltinWidgets {
     val all: List<DockWidget> = listOf(
         iconWidget(Builtin.HOME, root(GestureBinding(tap = DockAction.GoHome, longPress = DockAction.OpenRecents))),
         MusicWidget,
-        iconWidget(Builtin.LYRIC, root(tapLong(DockAction.ToggleLyric, DockAction.OpenThisApp)), BindKind.LYRIC, lockSpan = true),
+        iconWidget(Builtin.LYRIC, root(tapLong(DockAction.ToggleLyric, DockAction.OpenThisApp)), BindKind.LYRIC, lockSpan = true, preserveColors = true),
         VolumeWidget,
         iconWidget(Builtin.SETTINGS, root(tapLong(DockAction.OpenCarSettings, DockAction.OpenDockSettings))),
         iconWidget(Builtin.APP_DRAWER, root(tapLong(DockAction.ShowPopup("appDrawer"), DockAction.OpenAppDrawerSettings))),
@@ -289,13 +292,13 @@ internal object BuiltinWidgets {
             arrowPx = DockMetrics.FAN_COMBO_ARROW_PX,
             arrowHitPx = DockMetrics.FAN_COMBO_ARROW_HIT_PX,
         ),
-        iconWidget(Builtin.AIR, root(tapLong(DockAction.ToggleAirflow, DockAction.ShowPopup("airDirection"))), BindKind.AIR),
+        iconWidget(Builtin.AIR, root(tapLong(DockAction.ToggleAirflow, DockAction.ShowPopup("airDirection"))), BindKind.AIR, preserveColors = true),
         iconWidget(Builtin.VENT, root(tapLong(DockAction.ToggleSeatVent, DockAction.ShowPopup("seatClimate"))), BindKind.VENT, preserveColors = true),
         iconWidget(Builtin.SEAT_HEAT, root(tapLong(DockAction.LevelBump("seatHeat", "down"), DockAction.LevelBump("seatHeat", "up"))), BindKind.SEAT_HEAT, preserveColors = true),
         iconWidget(Builtin.RECIRC, root(tap(DockAction.ToggleRecirc)), BindKind.RECIRC),
         iconWidget(Builtin.SEAT, root(tap(DockAction.ShowPopup("seat")))),
-        iconWidget(Builtin.DEFROST_FRONT, root(tap(DockAction.ToggleDefrostFront)), BindKind.DEFROST_FRONT),
-        iconWidget(Builtin.DEFROST_REAR, root(tap(DockAction.ToggleDefrostRear)), BindKind.DEFROST_REAR),
+        iconWidget(Builtin.DEFROST_FRONT, root(tap(DockAction.ToggleDefrostFront)), BindKind.DEFROST_FRONT, preserveColors = true),
+        iconWidget(Builtin.DEFROST_REAR, root(tap(DockAction.ToggleDefrostRear)), BindKind.DEFROST_REAR, preserveColors = true),
         iconWidget(Builtin.STEERING_HEAT, root(tapLong(DockAction.LevelBump("steeringHeat", "down"), DockAction.LevelBump("steeringHeat", "up"))), BindKind.STEERING_HEAT, preserveColors = true, inactiveAlpha = 0.72f),
     )
 }
@@ -308,16 +311,16 @@ private fun paintIcon(view: DockIconView, kind: BindKind, snapshot: DockSnapshot
         BindKind.AIR -> {
             val power = snapshot.powerState
             val stopped = power == PowerState.OFF
-            view.setIcon(if (stopped) R.drawable.ic_solid_blowing_stopped else airDirectionIcon(snapshot.airDirection))
+            view.setIcon(airDirectionDisplayIcon(snapshot.airDirection, stopped, snapshot.darkIcons))
             view.contentDescription = when (power) {
                 PowerState.ON -> "空调电源已开，短按关闭，长按调风向"
                 PowerState.OFF -> "空调电源已关，短按开启，长按调风向"
                 PowerState.UNKNOWN -> "空调电源状态未知，短按不猜状态，长按调风向"
             }
         }
-        BindKind.DEFROST_FRONT -> view.setActive(snapshot.defrostFront)
-        BindKind.DEFROST_REAR -> view.setActive(snapshot.defrostRear)
-        BindKind.LYRIC -> view.setActive(snapshot.lyricOn)
+        BindKind.DEFROST_FRONT -> view.setIcon(defrostFrontIcon(snapshot.defrostFront, snapshot.darkIcons))
+        BindKind.DEFROST_REAR -> view.setIcon(defrostRearIcon(snapshot.defrostRear, snapshot.darkIcons))
+        BindKind.LYRIC -> view.setIcon(lyricIcon(snapshot.lyricOn, snapshot.darkIcons))
         BindKind.VENT -> {
             view.visibility = if (snapshot.driverVentVisible) View.VISIBLE else View.GONE
             if (snapshot.seatHeat > 0) {

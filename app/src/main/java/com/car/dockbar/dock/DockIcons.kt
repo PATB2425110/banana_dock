@@ -7,20 +7,43 @@ fun bumpLevel(current: Int, direction: String): Int = when (direction) {
     else -> if (current <= 0) 3 else current - 1
 }
 
-fun airDirectionIcon(bits: Int): Int {
+fun airDirectionIcon(bits: Int): Int = airDirectionIcon(bits, darkIcons = false)
+
+fun airDirectionIcon(bits: Int, darkIcons: Boolean): Int {
     val face = bits and 0x1 != 0
     val foot = bits and 0x2 != 0
     val win = bits and 0x4 != 0
     return when {
-        face && foot && win -> R.drawable.ic_solid_blowing_all
-        face && foot -> R.drawable.ic_solid_blowing_facefoot
-        face && win -> R.drawable.ic_solid_blowing_face_and_window
-        foot && win -> R.drawable.ic_solid_blowing_foot_and_window
-        face -> R.drawable.ic_solid_blowing_face
-        foot -> R.drawable.ic_solid_blowing_foot
-        win -> R.drawable.ic_solid_blowing_window
-        else -> R.drawable.ic_solid_blowing_off
+        face && foot && win -> if (darkIcons) R.drawable.ic_solid_blowing_all_dark else R.drawable.ic_solid_blowing_all
+        face && foot -> if (darkIcons) R.drawable.ic_solid_blowing_facefoot_dark else R.drawable.ic_solid_blowing_facefoot
+        face && win -> if (darkIcons) R.drawable.ic_solid_blowing_face_and_window_dark else R.drawable.ic_solid_blowing_face_and_window
+        foot && win -> if (darkIcons) R.drawable.ic_solid_blowing_foot_and_window_dark else R.drawable.ic_solid_blowing_foot_and_window
+        face -> if (darkIcons) R.drawable.ic_solid_blowing_face_dark else R.drawable.ic_solid_blowing_face
+        foot -> if (darkIcons) R.drawable.ic_solid_blowing_foot_dark else R.drawable.ic_solid_blowing_foot
+        win -> if (darkIcons) R.drawable.ic_solid_blowing_window_dark else R.drawable.ic_solid_blowing_window
+        else -> if (darkIcons) R.drawable.ic_solid_blowing_off_dark else R.drawable.ic_solid_blowing_off
     }
+}
+
+/** 空调电源关闭时底图人像降暗，三区保持暗色。 */
+fun airDirectionDisplayIcon(bits: Int, stopped: Boolean, darkIcons: Boolean): Int = when {
+    stopped -> if (darkIcons) R.drawable.ic_solid_blowing_stopped_dark else R.drawable.ic_solid_blowing_stopped
+    else -> airDirectionIcon(bits, darkIcons)
+}
+
+fun defrostFrontIcon(on: Boolean, darkIcons: Boolean): Int = when {
+    on -> if (darkIcons) R.drawable.ic_solid_defrost_dark else R.drawable.ic_solid_defrost
+    else -> if (darkIcons) R.drawable.ic_solid_defrost_off_dark else R.drawable.ic_solid_defrost_off
+}
+
+fun defrostRearIcon(on: Boolean, darkIcons: Boolean): Int = when {
+    on -> if (darkIcons) R.drawable.ic_solid_rear_defrost_dark else R.drawable.ic_solid_rear_defrost
+    else -> if (darkIcons) R.drawable.ic_solid_rear_defrost_off_dark else R.drawable.ic_solid_rear_defrost_off
+}
+
+fun lyricIcon(on: Boolean, darkIcons: Boolean): Int = when {
+    on -> if (darkIcons) R.drawable.ic_solid_dock_lyrics_dark else R.drawable.ic_solid_dock_lyrics
+    else -> if (darkIcons) R.drawable.ic_solid_dock_lyrics_off_dark else R.drawable.ic_solid_dock_lyrics_off
 }
 
 fun levelIcon(channel: String, level: Int, darkIcons: Boolean): Int {
