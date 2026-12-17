@@ -1,7 +1,6 @@
 package com.car.dockbar.ui
 
 import android.content.Context
-import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -16,7 +15,6 @@ import com.car.dockbar.dock.defrostFrontIcon
 import com.car.dockbar.dock.defrostRearIcon
 import com.car.dockbar.util.Logx
 import com.car.dockbar.util.Prefs
-import com.car.dockbar.vehicle.SensorBridge
 import com.car.dockbar.vehicle.VehicleController
 
 /**
@@ -25,7 +23,7 @@ import com.car.dockbar.vehicle.VehicleController
  * 布局（按用户示意图）：
  *  左栏：温度档位竖排列表（15.5~28.5℃，步进 0.5），当前温度对应档位蓝字高亮，点某项直接设温；
  *  右栏 主驾：前挡加热 / 后挡加热 / 极速降温 / 极速升温 / 方向盘加热（档位）
- *  右栏 副驾：双温同步 / 车内温度 / 高于25°通风 / 低于15°加热
+ *  右栏 副驾：双温同步 / 高于25°自动通风 / 低于15°自动加热
  *
  * 遵循 [DockPopupChrome] 统一规范，风格与 [AirDirectionPopup] 一致：
  *  bg_card 圆角卡、贴着触发图标、点弹窗外面关闭、无 × 按钮、5 秒自动消失。
@@ -54,12 +52,6 @@ class TemperaturePopup(
     private val main = Handler(Looper.getMainLooper())
     private val dismissRunnable = Runnable { hide() }
     private val AUTO_DISMISS_MS = 8000L
-    private val refreshRunnable = object : Runnable {
-        override fun run() {
-            refreshSensors()
-            main.postDelayed(this, 1000L)
-        }
-    }
 
     // 左栏：标准 ScrollView 滚轮 —— 完整温度档位（15.5~28.5 步进 0.5），滚动停止后居中项生效
     // 高亮条固定在可视区中央，温度文字在其下滚动。
@@ -102,7 +94,6 @@ class TemperaturePopup(
 
     // 右栏 副驾
     private var btnDualSync: DockPopupIconButton? = null
-    private var tvCabinTemp: DockPopupIconButton? = null
     private var btnVentHot: DockPopupIconButton? = null
     private var btnHeatCold: DockPopupIconButton? = null
 
@@ -135,7 +126,6 @@ class TemperaturePopup(
         val placement = DockPopupChrome.placement(ctx, anchor)
         SCALE = placement.scale(2.5f, widthDp = 244, heightDp = 270)
         wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        SensorBridge.init(ctx)
         val isDriver = zone == ZONE_DRIVER
         isDriverZone = isDriver
 
@@ -273,14 +263,6 @@ class TemperaturePopup(
                 render(VehicleController.state)
                 resetTimer()
             }
-            tvCabinTemp = DockPopupIconButton(
-                ctx,
-                SCALE,
-                R.drawable.ic_solid_popup_cabin_temp,
-                "车内温度暂不可用",
-                "--",
-                readOnly = true
-            ).apply { minimumWidth = dp(116) }
             // 自动规则保留阈值和 AUTO，避免与立即调节座椅档位混淆。
             btnVentHot = funcBtn(
                 R.drawable.ic_solid_seat_feng_03,
@@ -301,7 +283,6 @@ class TemperaturePopup(
                 resetTimer()
             }
             rightCol.addView(btnDualSync, funcLp())
-            rightCol.addView(tvCabinTemp, funcLp())
             rightCol.addView(btnVentHot, funcLp())
             rightCol.addView(btnHeatCold, funcLp())
         }
@@ -324,8 +305,6 @@ class TemperaturePopup(
         render(VehicleController.state)
         // 打开时滚到当前温度居中
         card.post { scrollToCurrentTemp() }
-        refreshSensors()
-        main.postDelayed(refreshRunnable, 1000L)
         resetTimer()
         Logx.d("温度弹窗：显示（${if (isDriver) "主驾" else "副驾"}）")
     }
@@ -428,16 +407,6 @@ class TemperaturePopup(
         }
     }
 
-    /** 传感器类读数（车内温度 / AQI），拉取式，每秒刷新；每秒顺带重试 init（车控可能迟连） */
-    private fun refreshSensors() {
-        if (zone == ZONE_DRIVER) return
-        SensorBridge.init(ctx)
-        val cabin = SensorBridge.readFloat(SensorBridge.TEMP_INDOOR)
-        val value = if (cabin == null) "--" else String.format("%.1f℃", cabin)
-        tvCabinTemp?.setCaption(value)
-        tvCabinTemp?.contentDescription = if (cabin == null) "车内温度暂不可用" else "车内温度 $value"
-    }
-
     /** 档位显示：超出可调范围显示 "--" */
     private fun fmtTemp(t: Float): String =
         if (t < VehicleController.TEMP_MIN_C || t > VehicleController.TEMP_MAX_C) "--"
@@ -530,7 +499,6 @@ class TemperaturePopup(
 
     fun hide() {
         main.removeCallbacks(dismissRunnable)
-        main.removeCallbacks(refreshRunnable)
         val box = content ?: return
         // ★ 立即置空：快速连点时 isShowing 能马上反映「已关」，toggle 语义才正确
         content = null

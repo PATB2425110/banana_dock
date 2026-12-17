@@ -16,7 +16,6 @@ internal class DockPopupIconButton(
     description: String,
     caption: String = "",
     private val preserveIconColors: Boolean = false,
-    private val readOnly: Boolean = false,
     maxIconSizePx: Int? = null
 ): LinearLayout(context) {
     private val iconTheme = Prefs.dockIconTheme(context)
@@ -36,9 +35,9 @@ internal class DockPopupIconButton(
         gravity = Gravity.CENTER
         setPadding(dp(8), dp(4), dp(8), dp(4))
         minimumHeight = dp(40)
-        if (!readOnly) background = DockPopupStyle.controlBackground(context, scale, accent)
-        isClickable = !readOnly
-        isFocusable = !readOnly
+        background = DockPopupStyle.controlBackground(context, scale, accent)
+        isClickable = true
+        isFocusable = true
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         contentDescription = description
         val iconSize = DockPopupStyle.iconSizePx(context, maxIconSizePx ?: (minimumHeight - paddingTop - paddingBottom))
@@ -85,13 +84,12 @@ internal class DockPopupIconButton(
                 appliedTint = tint
             }
         } else {
-            image.alpha = if (active == true || readOnly) 1f else 0.82f
+            image.alpha = if (active == true) 1f else 0.82f
         }
         captionView?.let { if (it.currentTextColor != labelColor) it.setTextColor(labelColor) }
     }
 
     private fun labelColor() = when {
-        readOnly -> DockPopupStyle.text
         state == true -> selectedColor
         state == null -> DockPopupStyle.unknown
         else -> DockPopupStyle.secondary

@@ -89,7 +89,6 @@ private object AppleOutlineIcons {
             R.drawable.ic_solid_sw_heat_02_dark to R.drawable.ic_apple_outline_sw_heat_02_dark,
             R.drawable.ic_solid_sw_heat_03 to R.drawable.ic_apple_outline_sw_heat_03,
             R.drawable.ic_solid_sw_heat_03_dark to R.drawable.ic_apple_outline_sw_heat_03_dark,
-            R.drawable.ic_solid_popup_cabin_temp to R.drawable.ic_apple_outline_popup_cabin_temp,
             R.drawable.ic_solid_popup_cool to R.drawable.ic_apple_outline_popup_cool,
             R.drawable.ic_solid_popup_heat to R.drawable.ic_apple_outline_popup_heat,
             R.drawable.ic_solid_popup_sync to R.drawable.ic_apple_outline_popup_sync,
