@@ -5,28 +5,32 @@
     android:viewportWidth="64"
     android:viewportHeight="64">
     <group
-        android:translateX="12.3">
+        android:translateX="13">
         <path
             android:fillColor="#FFFFFFFF"
             android:fillType="evenOdd"
-            android:pathData="M0 9.7a5.05 5.05 0 0 1 5.05 5.05v22.9a8.5 8.5 0 1 1-10.1 0v-22.9A5.05 5.05 0 0 1 0 9.7Zm-1.35 6.9v18.2a1.35 1.35 0 0 0 2.7 0V16.6a1.35 1.35 0 0 0-2.7 0Z" />
+            android:pathData="M-5.5 37.1 V15 a5.5 5.5 0 0 1 11 0 V37.1 a8.6 8.6 0 1 1 -11 0 Z
+                M-1.7 40.3 V17 a1.7 1.7 0 0 1 3.4 0 V40.3 a3.8 3.8 0 1 1 -3.4 0 Z" />
     </group>
     <group
-        android:translateX="51.7">
+        android:translateX="51">
         <path
             android:fillColor="#FFFFFFFF"
             android:fillType="evenOdd"
-            android:pathData="M0 9.7a5.05 5.05 0 0 1 5.05 5.05v22.9a8.5 8.5 0 1 1-10.1 0v-22.9A5.05 5.05 0 0 1 0 9.7Zm-1.35 6.9v18.2a1.35 1.35 0 0 0 2.7 0V16.6a1.35 1.35 0 0 0-2.7 0Z" />
+            android:pathData="M-5.5 37.1 V15 a5.5 5.5 0 0 1 11 0 V37.1 a8.6 8.6 0 1 1 -11 0 Z
+                M-1.7 40.3 V17 a1.7 1.7 0 0 1 3.4 0 V40.3 a3.8 3.8 0 1 1 -3.4 0 Z" />
     </group>
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M24 22L32.91 22Q33.6 22 33.6 21.31L33.6 20.22Q33.6 18.66 34.9129 19.5025L39.9801 22.7539Q42 24.05 39.9801 25.3461L34.9129 28.5975Q33.6 29.44 33.6 27.88L33.6 26.79Q33.6 26.1 32.91 26.1H24a2.05 2.05 0 0 1 0-4.1Z" />
+        android:pathData="M25.1 21.8 H32.4 V20.1 Q32.4 17.9 34.3 19 L39.9 22.7 Q41.9 24 39.9 25.3 L34.3 29
+            Q32.4 30.1 32.4 27.9 V26.2 H25.1 a2.2 2.2 0 0 1 0 -4.4 Z" />
     <group
         android:pivotX="32"
-        android:pivotY="30"
+        android:pivotY="30.5"
         android:rotation="180">
         <path
             android:fillColor="#FFFFFFFF"
-            android:pathData="M24 22L32.91 22Q33.6 22 33.6 21.31L33.6 20.22Q33.6 18.66 34.9129 19.5025L39.9801 22.7539Q42 24.05 39.9801 25.3461L34.9129 28.5975Q33.6 29.44 33.6 27.88L33.6 26.79Q33.6 26.1 32.91 26.1H24a2.05 2.05 0 0 1 0-4.1Z" />
+            android:pathData="M25.1 21.8 H32.4 V20.1 Q32.4 17.9 34.3 19 L39.9 22.7 Q41.9 24 39.9 25.3 L34.3 29
+                Q32.4 30.1 32.4 27.9 V26.2 H25.1 a2.2 2.2 0 0 1 0 -4.4 Z" />
     </group>
 </vector>
