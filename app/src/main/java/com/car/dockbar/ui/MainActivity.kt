@@ -37,6 +37,7 @@ class MainActivity : AppCompatActivity() {
         const val SECTION_APPEARANCE = "appearance"
         const val SECTION_ICONS = "icons"
         const val SECTION_LYRIC = "lyric"
+        internal const val SECTION_STATUS_BAR_TEMPERATURE = "status_bar_temperature"
         const val SECTION_APPS = "apps"
         internal const val SECTION_BACKUP = "backup"
         const val SECTION_LOGS = "logs"
@@ -49,12 +50,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private enum class NavGroup(val label: String) {
+        PERSONALIZATION("个性化设置"),
+        WIDGETS("小工具设置"),
+        ADVANCED("高级设置"),
+    }
+
     private data class PageSpec(
         val key: String,
         val label: String,
         val icon: Int,
         val layout: Int,
         val factory: (MainActivity, LinearLayout) -> SettingsPage,
+        val group: NavGroup = NavGroup.PERSONALIZATION,
     )
 
     /** 在此注册或移除页面；控件与行为由各页面自身的控制器管理。 */
@@ -62,10 +70,17 @@ class MainActivity : AppCompatActivity() {
         PageSpec(SECTION_OVERLAY, "悬浮 Dock 栏", R.drawable.ic_nav_dock, R.layout.settings_page_overlay, ::FloatingDockSettingsPage),
         PageSpec(SECTION_APPEARANCE, "外观与风格", R.drawable.ic_nav_home, R.layout.settings_page_appearance, ::AppearanceSettingsPage),
         PageSpec(SECTION_ICONS, "Dock 图标管理", R.drawable.ic_nav_grid, 0, ::IconsSettingsPage),
-        PageSpec(SECTION_LYRIC, "歌词悬浮窗", R.drawable.ic_nav_doc, 0, ::LyricsSettingsPage),
         PageSpec(SECTION_APPS, "隐藏 Dock 应用", R.drawable.ic_nav_list, R.layout.settings_page_resident, ::ResidentSettingsPage),
-        PageSpec(SECTION_BACKUP, "配置备份", R.drawable.ic_nav_doc, 0, ::ConfigBackupSettingsPage),
-        PageSpec(SECTION_LOGS, "诊断与日志", R.drawable.ic_nav_pulse, R.layout.settings_page_logs, ::LogsSettingsPage),
+        PageSpec(SECTION_LYRIC, "歌词悬浮窗", R.drawable.ic_nav_doc, 0, ::LyricsSettingsPage, NavGroup.WIDGETS),
+        PageSpec(
+            SECTION_STATUS_BAR_TEMPERATURE, "状态栏温度", R.drawable.ic_solid_status_temperature_outdoor, 0,
+            ::StatusBarTemperatureSettingsPage, NavGroup.WIDGETS,
+        ),
+        PageSpec(SECTION_BACKUP, "配置备份", R.drawable.ic_nav_doc, 0, ::ConfigBackupSettingsPage, NavGroup.ADVANCED),
+        PageSpec(
+            SECTION_LOGS, "诊断与日志", R.drawable.ic_nav_pulse, R.layout.settings_page_logs,
+            ::LogsSettingsPage, NavGroup.ADVANCED,
+        ),
     )
     private class NavRow(val container: View, val bar: View, val icon: ImageView, val label: TextView)
     private val navButtons = LinkedHashMap<String, NavRow>()
@@ -245,20 +260,25 @@ class MainActivity : AppCompatActivity() {
                 marginStart = dp(8)
             })
         })
-        nav.addView(TextView(this).apply {
-            text = "个性化设置"
-            textSize = 12f
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.settings_secondary))
-            setPadding(dp(12), 0, dp(8), dp(12))
-        })
+        var previousGroup: NavGroup? = null
         for (item in pageSpecs) {
-            if (item.key == SECTION_LOGS) {
-                nav.addView(View(this).apply {
-                    setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.settings_outline))
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
-                    setMargins(dp(12), dp(5), dp(12), dp(10))
+            if (item.group != previousGroup) {
+                if (previousGroup != null) {
+                    nav.addView(View(this).apply {
+                        setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.settings_outline))
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                        setMargins(dp(12), dp(5), dp(12), dp(10))
+                    })
+                }
+                nav.addView(TextView(this).apply {
+                    text = item.group.label
+                    textSize = 12f
+                    isAccessibilityHeading = true
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.settings_secondary))
+                    setPadding(dp(12), 0, dp(8), dp(12))
                 })
+                previousGroup = item.group
             }
             val bar = View(this).apply {
                 setBackgroundColor(0x00000000)

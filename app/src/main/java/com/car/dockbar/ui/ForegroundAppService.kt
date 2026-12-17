@@ -56,7 +56,7 @@ class ForegroundAppService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        statusBarTemperatureOverlay.updatePosition()
+        statusBarTemperatureOverlay.onConfigurationChanged()
     }
 
     /** 将延伸区单击转发给下层应用；调用前需禁用本窗口的触摸接收，避免事件落回本窗口。 */

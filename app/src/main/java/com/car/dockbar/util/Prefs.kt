@@ -61,6 +61,26 @@ object Prefs {
     fun windowAlpha(ctx: Context) = sp(ctx).getFloat("window_alpha", 1f)
     fun setWindowAlpha(ctx: Context, v: Float) = sp(ctx).edit().putFloat("window_alpha", v).apply()
 
+    // ---------------- 状态栏温度位置 ----------------
+    internal const val STATUS_BAR_TEMPERATURE_X_KEY = "status_bar_temperature_x_px"
+    internal const val STATUS_BAR_TEMPERATURE_Y_KEY = "status_bar_temperature_y_px"
+    internal const val STATUS_BAR_TEMPERATURE_MAX_X_PX = 1920 - 1
+    internal const val STATUS_BAR_TEMPERATURE_MAX_Y_PX = 1080 - 1
+
+    /** 未保存横坐标时跟随原厂时钟右侧。 */
+    internal fun statusBarTemperatureXPx(ctx: Context): Int? =
+        sp(ctx).getInt(STATUS_BAR_TEMPERATURE_X_KEY, -1).takeIf { it >= 0 }
+            ?.coerceAtMost(STATUS_BAR_TEMPERATURE_MAX_X_PX)
+
+    internal fun statusBarTemperatureYPx(ctx: Context): Int =
+        sp(ctx).getInt(STATUS_BAR_TEMPERATURE_Y_KEY, 0).coerceIn(0, STATUS_BAR_TEMPERATURE_MAX_Y_PX)
+
+    internal fun setStatusBarTemperatureXPx(ctx: Context, px: Int) =
+        sp(ctx).edit().putInt(STATUS_BAR_TEMPERATURE_X_KEY, px).apply()
+
+    internal fun setStatusBarTemperatureYPx(ctx: Context, px: Int) =
+        sp(ctx).edit().putInt(STATUS_BAR_TEMPERATURE_Y_KEY, px).apply()
+
     // ---------------- Dock 外观 ----------------
     /** 圆角半径（px），默认 0；外观页滑条保存到 corner_radius_px_square。 */
     fun cornerRadiusPx(ctx: Context) = sp(ctx).getInt("corner_radius_px_square", 0)

@@ -8,7 +8,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Point
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -22,25 +24,24 @@ import com.car.dockbar.util.Prefs
 import com.car.dockbar.vehicle.VehicleController
 import java.util.Locale
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
-/** 在原厂状态栏居中时钟右侧显示车外、车内温度。 */
+/** 显示车外、车内温度，默认位于原厂状态栏时钟右侧。 */
 internal class StatusBarTemperatureOverlay(private val service: AccessibilityService) {
 
     private val main = Handler(Looper.getMainLooper())
-    private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = CLOCK_TEXT_SIZE_PX
-        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-    }
+    private val windowManager by lazy { service.getSystemService(Context.WINDOW_SERVICE) as WindowManager }
+    private var screenSize: Point? = null
     private var started = false
     private var attached = false
-    private var windowManager: WindowManager? = null
     private var label: TemperatureStatusView? = null
     private var params: WindowManager.LayoutParams? = null
 
     private val vehicleListener: (VehicleController.State) -> Unit = { refresh() }
-    private val iconThemeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == Prefs.DOCK_ICON_THEME_KEY) {
-            label?.setIconTheme(Prefs.dockIconTheme(service))
+    private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        when (key) {
+            Prefs.DOCK_ICON_THEME_KEY -> label?.setIconTheme(Prefs.dockIconTheme(service))
+            Prefs.STATUS_BAR_TEMPERATURE_X_KEY, Prefs.STATUS_BAR_TEMPERATURE_Y_KEY -> updatePosition()
         }
     }
     private val expiryCheck = Runnable { refresh() }
@@ -48,32 +49,38 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
     fun start() {
         if (started) return
         started = true
-        Prefs.sp(service).registerOnSharedPreferenceChangeListener(iconThemeListener)
+        Prefs.sp(service).registerOnSharedPreferenceChangeListener(preferenceListener)
         VehicleController.addListener(vehicleListener)
     }
 
-    fun updatePosition() {
+    fun onConfigurationChanged() {
+        screenSize = null
+        updatePosition()
+    }
+
+    private fun updatePosition() {
         if (!started || !attached) return
         val view = label ?: return
         val layout = params ?: return
-        view.measure(
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        setPosition(view, layout)
-        runCatching { windowManager?.updateViewLayout(view, layout) }
-            .onFailure { Logx.e("更新状态栏温度位置失败", it); hide() }
+        runCatching {
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            setPosition(view, layout)
+            windowManager.updateViewLayout(view, layout)
+        }.onFailure { Logx.e("更新状态栏温度位置失败", it); hide() }
     }
 
     fun stop() {
         if (started) {
             started = false
-            Prefs.sp(service).unregisterOnSharedPreferenceChangeListener(iconThemeListener)
+            Prefs.sp(service).unregisterOnSharedPreferenceChangeListener(preferenceListener)
             VehicleController.removeListener(vehicleListener)
         }
         main.removeCallbacks(expiryCheck)
         hide()
-        windowManager = null
+        screenSize = null
     }
 
     private fun refresh() {
@@ -106,12 +113,10 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
         )
         val layout = params ?: createParams().also { params = it }
         setPosition(view, layout)
-        val wm = windowManager ?: (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager)
-            .also { windowManager = it }
         if (attached) {
-            wm.updateViewLayout(view, layout)
+            windowManager.updateViewLayout(view, layout)
         } else {
-            wm.addView(view, layout)
+            windowManager.addView(view, layout)
             attached = true
         }
         scheduleExpiry(temperatures.nextExpiryAtMs, now)
@@ -126,15 +131,27 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
         PixelFormat.TRANSLUCENT
     ).apply {
-        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        gravity = Gravity.TOP or Gravity.LEFT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            setFitInsetsTypes(0)
+        } else {
+            // 旧版系统的导航栏会限制窗口位置；标签边界由屏幕尺寸与实测宽高约束。
+            flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        }
         packageName = service.packageName
     }
 
     private fun setPosition(view: TemperatureStatusView, layout: WindowManager.LayoutParams) {
-        val clockWidth = clockPaint.measureText("23:59").toInt()
-        layout.x = view.measuredWidth / 2 + clockWidth / 2 + dp(20) + TEMPERATURE_OFFSET_X_PX
-        layout.y = 0
-        layout.height = statusBarHeightPx()
+        val size = screenSize ?: displaySize(windowManager).also { screenSize = it }
+        val x = Prefs.statusBarTemperatureXPx(service)?.let {
+            scaleCoordinate(it, Prefs.STATUS_BAR_TEMPERATURE_MAX_X_PX, size.x - 1)
+        } ?: defaultLeftPx(service, size.x)
+        val y = scaleCoordinate(
+            Prefs.statusBarTemperatureYPx(service), Prefs.STATUS_BAR_TEMPERATURE_MAX_Y_PX, size.y - 1,
+        )
+        layout.x = x.coerceIn(0, (size.x - view.measuredWidth).coerceAtLeast(0))
+        layout.y = y.coerceIn(0, (size.y - view.measuredHeight).coerceAtLeast(0))
+        layout.height = view.measuredHeight
     }
 
     private fun statusBarHeightPx(): Int {
@@ -157,7 +174,7 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
         label = null
         params = null
         if (attached && view != null) {
-            runCatching { windowManager?.removeViewImmediate(view) }
+            runCatching { windowManager.removeViewImmediate(view) }
                 .onFailure { Logx.e("移除状态栏温度失败", it) }
         }
         attached = false
@@ -246,10 +263,38 @@ internal class StatusBarTemperatureOverlay(private val service: AccessibilitySer
             canvas.drawBitmap(icon, centerX - icon.width / 2f, centerY - icon.height / 2f, paint)
         }
     }
-    private companion object {
-        const val CLOCK_TEXT_SIZE_PX = 32f
+    companion object {
         // 实车原始截图的像素偏移不随屏幕密度缩放。
-        const val TEMPERATURE_OFFSET_X_PX = 24
-        const val TEMPERATURE_OFFSET_Y_PX = -3f
+        private const val TEMPERATURE_OFFSET_X_PX = 24
+        private const val TEMPERATURE_OFFSET_Y_PX = -3f
+        private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 32f
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        private val clockHalfWidthPx = clockPaint.measureText("23:59").toInt() / 2
+
+        fun defaultReferenceXPx(context: Context): Int {
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val width = displaySize(wm).x
+            val maxX = Prefs.STATUS_BAR_TEMPERATURE_MAX_X_PX
+            val left = defaultLeftPx(context.applicationContext, width)
+            return scaleCoordinate(left, (width - 1).coerceAtLeast(1), maxX).coerceIn(0, maxX)
+        }
+
+        private fun defaultLeftPx(context: Context, width: Int): Int =
+            width / 2 + clockHalfWidthPx + (20 * context.resources.displayMetrics.density).toInt() +
+                TEMPERATURE_OFFSET_X_PX
+
+        private fun scaleCoordinate(value: Int, fromMax: Int, toMax: Int): Int =
+            (value * (toMax.toFloat() / fromMax)).roundToInt()
+
+        @Suppress("DEPRECATION")
+        private fun displaySize(wm: WindowManager): Point =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bounds = wm.maximumWindowMetrics.bounds
+                Point(bounds.width(), bounds.height())
+            } else {
+                Point().also { wm.defaultDisplay.getRealSize(it) }
+            }
     }
 }

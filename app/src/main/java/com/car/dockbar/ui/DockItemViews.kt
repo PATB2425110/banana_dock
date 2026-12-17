@@ -145,9 +145,14 @@ class VolumeDockButton(context: Context, private val iconPx: Int) : FrameLayout(
         if (outlineIcon) icon.image.translationY = -iconSize / 20f
         val textSize = minOf(iconSize, DockMetrics.FAN_COMBO_VALUE_PX) * DockMetrics.LEVEL_TEXT_SCALE
         if (level.textSize != textSize) level.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize)
+        val iconEndSpace = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) {
+            (width - iconSize) / 2
+        } else 0
+        // 数字向槽位外侧移动，仅使用图标居中后的余量，保留分隔线留白。
+        val shift = minOf(iconEndSpace, (iconSize / 6f).roundToInt()).toFloat()
+        level.translationX = if (layoutDirection == LAYOUT_DIRECTION_RTL) -shift else shift
         (level.layoutParams as LayoutParams).apply {
-            val iconEndSpace = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) (width - iconSize) / 2 else 0
-            marginEnd = iconEndSpace + (iconSize / 8f).roundToInt()
+            marginEnd = iconEndSpace + (iconSize / 8f).roundToInt().coerceAtLeast(1)
             resolveLayoutDirection(this@VolumeDockButton.layoutDirection)
             bottomMargin = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) (height - iconSize) / 2 else 0
         }
