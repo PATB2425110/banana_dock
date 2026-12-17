@@ -1541,7 +1541,7 @@ class DockOverlayService : Service() {
         tempDriverViews.forEach { it.renderTemp(driverTemp, muted = !st.acOn) }
         tempPassengerViews.forEach { it.renderTemp(passengerTemp, muted = !st.acOn) }
         fanViews.forEach { it.renderFan(st.fanLevel, st.fanAuto) }
-        fanIconViews.forEach { it.renderFan(st.fanLevel, st.fanAuto) }
+        fanIconViews.forEach { it.renderFan(st.fanLevel, st.fanAuto, driverTemp) }
         // 内外循环：内/外两种图标（车内环形箭头 / 外部箭头进车厢）
         // ★ v1.5.13：改用系统 Dock 的矢量（ic_ac_cycle_inner / _outer），不再自绘
         recircViews.forEach {

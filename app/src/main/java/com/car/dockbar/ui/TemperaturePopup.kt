@@ -94,17 +94,18 @@ class TemperaturePopup(
     private var lastRenderedTemp: Float? = null
 
     // 右栏 主驾
-    private var btnDefrostFront: TextView? = null
-    private var btnDefrostRear: TextView? = null
-    private var btnSteerHeat: TextView? = null
+    private var btnDefrostFront: SegmentedFuncButton? = null
+    private var btnDefrostRear: SegmentedFuncButton? = null
+    private var btnFastCool: SegmentedFuncButton? = null
+    private var btnFastHeat: SegmentedFuncButton? = null
+    private var btnSteerHeat: SegmentedFuncButton? = null
 
     // 右栏 副驾
-    private var btnDualSync: TextView? = null
-    private var btnCabinTemp: TextView? = null
-    private val cabinModeBars = arrayOfNulls<View>(3)
-    private var btnAutoSeat: TextView? = null
-    private var btnSmartAutoHold: TextView? = null
-    private var btnDriveOutside: TextView? = null
+    private var btnDualSync: SegmentedFuncButton? = null
+    private var btnCabinTemp: SegmentedFuncButton? = null
+    private var btnAutoSeat: SegmentedFuncButton? = null
+    private var btnSmartAutoHold: SegmentedFuncButton? = null
+    private var btnDriveOutside: SegmentedFuncButton? = null
 
     var onDismissed: (() -> Unit)? = null
     var onCabinTemperatureDisplayChanged: (() -> Unit)? = null
@@ -258,23 +259,23 @@ class TemperaturePopup(
         }
         if (isDriver) {
             // ── [P01] 前挡加热 ─────────────────────
-            btnDefrostFront = funcBtn("前挡加热") { VehicleController.toggleDefrostFront(ctx); resetTimer() }
+            btnDefrostFront = segBtn("前挡加热", 2) { VehicleController.toggleDefrostFront(ctx); resetTimer() }
             // ── [P02] 后挡加热 ─────────────────────
-            btnDefrostRear = funcBtn("后挡加热") { VehicleController.toggleDefrostRear(ctx); resetTimer() }
+            btnDefrostRear = segBtn("后挡加热", 2) { VehicleController.toggleDefrostRear(ctx); resetTimer() }
             // ── [P03] 极速降温 ─────────────────────
-            val fastCool = funcBtn("极速降温") { VehicleController.fastCool(ctx); resetTimer() }
+            btnFastCool = segBtn("极速降温", 2) { VehicleController.fastCool(ctx); resetTimer() }
             // ── [P04] 极速升温（★ v3.13.12 新增，紧跟极速降温下面）──
-            val fastHeat = funcBtn("极速升温") { VehicleController.fastHeat(ctx); resetTimer() }
+            btnFastHeat = segBtn("极速升温", 2) { VehicleController.fastHeat(ctx); resetTimer() }
             // ── [P05] 方向盘加热 ────────────────────
-            btnSteerHeat = funcBtn("方向盘加热") { VehicleController.steeringHeatCycle(ctx); resetTimer() }
-            rightCol.addView(btnDefrostFront, funcLp())
-            rightCol.addView(btnDefrostRear, funcLp())
-            rightCol.addView(fastCool, funcLp())
-            rightCol.addView(fastHeat, funcLp())
-            rightCol.addView(btnSteerHeat, funcLp())
+            btnSteerHeat = segBtn("方向盘加热", 4) { VehicleController.steeringHeatCycle(ctx); resetTimer() }
+            rightCol.addView(btnDefrostFront?.root, funcLp())
+            rightCol.addView(btnDefrostRear?.root, funcLp())
+            rightCol.addView(btnFastCool?.root, funcLp())
+            rightCol.addView(btnFastHeat?.root, funcLp())
+            rightCol.addView(btnSteerHeat?.root, funcLp())
         } else {
             // ── [P05] 双温同步 ─────────────────────
-            btnDualSync = funcBtn("双温同步") {
+            btnDualSync = segBtn("双温同步", 2) {
                 val next = !Prefs.syncTemp(ctx)
                 Prefs.setSyncTemp(ctx, next)
                 // ★ v1.4.86：写车机（原来只改本地开关 → 车机收不到命令，按钮等于坏的）
@@ -284,63 +285,14 @@ class TemperaturePopup(
                 resetTimer()
             }
             // ── [P06] 车内温度（三态切换：关闭温度显示 / 温度灵动岛 / 车内温度显示 + 3 段档位条） ──
-            val cabinBox = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                background = ContextCompat.getDrawable(ctx, R.drawable.bg_item_press)
-                minimumHeight = dp(40)
-                minimumWidth = dp(116)
-                setPadding(dp(10), dp(4), dp(10), dp(4))
-                isClickable = true
-                setOnClickListener {
-                    Prefs.cycleCabinTempDisplayMode(ctx)
-                    renderCabinTemperature()
-                    onCabinTemperatureDisplayChanged?.invoke()
-                    resetTimer()
-                }
+            btnCabinTemp = segBtn("车内温度", 3) {
+                Prefs.cycleCabinTempDisplayMode(ctx)
+                renderCabinTemperature()
+                onCabinTemperatureDisplayChanged?.invoke()
+                resetTimer()
             }
-            val cabinText = TextView(ctx).apply {
-                textSize = sp(14f)
-                typeface = AppFont.bold(ctx)
-                gravity = Gravity.CENTER
-                setTextColor(DockIconView.popupFg)
-            }
-            btnCabinTemp = cabinText
-            cabinBox.addView(
-                cabinText,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            )
-            val barsRow = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-            }
-            for (i in 0 until 3) {
-                val bar = View(ctx).apply {
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = dp(2).toFloat()
-                        setColor(0x38FFFFFF)
-                    }
-                }
-                cabinModeBars[i] = bar
-                barsRow.addView(
-                    bar,
-                    LinearLayout.LayoutParams(dp(20), dp(3)).apply {
-                        if (i > 0) marginStart = dp(4)
-                    }
-                )
-            }
-            cabinBox.addView(
-                barsRow,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(4) }
-            )
             // ── [P07] 自动通风/加热（高于25°主驾通风 / 低于15°主副驾加热） ──
-            btnAutoSeat = funcBtn("自动通风/加热") {
+            btnAutoSeat = segBtn("自动通风/加热", 2) {
                 val next = !Prefs.autoSeatComfort(ctx)
                 Prefs.setAutoSeatComfort(ctx, next)
                 Logx.d("自动通风/加热 → ${if (next) "开启" else "关闭"}")
@@ -349,7 +301,7 @@ class TemperaturePopup(
                 resetTimer()
             }
             // ── [P08] Smart Auto Hold（R 档关 / D 档车速>15 开） ──
-            btnSmartAutoHold = funcBtn("Smart Auto Hold") {
+            btnSmartAutoHold = segBtn("Smart Auto Hold", 2) {
                 val next = !Prefs.smartAutoHold(ctx)
                 Prefs.setSmartAutoHold(ctx, next)
                 Logx.d("Smart Auto Hold → ${if (next) "开启" else "关闭"}")
@@ -357,18 +309,18 @@ class TemperaturePopup(
                 render(VehicleController.state)
                 resetTimer()
             }
-            rightCol.addView(btnDualSync, funcLp())
-            rightCol.addView(cabinBox, funcLp())
-            rightCol.addView(btnAutoSeat, funcLp())
-            rightCol.addView(btnSmartAutoHold, funcLp())
-            btnDriveOutside = funcBtn("自动内外循环 关") {
+            btnDriveOutside = segBtn("自动内外循环 关", 2) {
                 Prefs.setAutoDriveOutside(ctx, !Prefs.autoDriveOutside(ctx))
                 Logx.d("自动内外循环 → ${if (Prefs.autoDriveOutside(ctx)) "开启" else "关闭"}")
                 VehicleController.refresh(ctx)
                 render(VehicleController.state)
                 resetTimer()
             }
-            rightCol.addView(btnDriveOutside, funcLp())
+            rightCol.addView(btnDualSync?.root, funcLp())
+            rightCol.addView(btnCabinTemp?.root, funcLp())
+            rightCol.addView(btnAutoSeat?.root, funcLp())
+            rightCol.addView(btnSmartAutoHold?.root, funcLp())
+            rightCol.addView(btnDriveOutside?.root, funcLp())
         }
         body.addView(rightCol, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -394,28 +346,28 @@ class TemperaturePopup(
     }
 
     /** 右栏功能按钮（激活时字体变蓝） */
-    private fun funcBtn(text: String, onClick: () -> Unit): TextView = TextView(ctx).apply {
-        this.text = text
-        textSize = sp(14f)
-        typeface = AppFont.bold(ctx)
-        gravity = Gravity.CENTER
-        setTextColor(DockIconView.popupFg)
-        background = ContextCompat.getDrawable(ctx, R.drawable.bg_item_press)
-        minHeight = dp(40)
-        minWidth = dp(116)
-        setPadding(dp(10), 0, dp(10), 0)
-        isClickable = true
-        setOnClickListener { onClick() }
-    }
+    private fun segBtn(text: String, segments: Int, onClick: () -> Unit): SegmentedFuncButton =
+        SegmentedFuncButton(
+            ctx = ctx,
+            initialText = text,
+            segmentCount = segments,
+            minWidthPx = dp(116),
+            minHeightPx = dp(40),
+            textSizeSp = sp(14f),
+            barWidthPx = dp(if (segments >= 4) 15 else 20),
+            barHeightPx = dp(3),
+            barGapPx = dp(4),
+            barCornerPx = dp(2).toFloat(),
+            barTopMarginPx = dp(4),
+            padHPx = dp(10),
+            padVPx = dp(4),
+            onClick = onClick
+        )
 
     private fun funcLp(): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(4) }
-
-    private fun TextView.setActive(on: Boolean) {
-        setTextColor(if (on) DockIconView.accentColor else DockIconView.popupFg)
-    }
 
     private fun render(st: VehicleController.State) {
         val isDriver = zone == ZONE_DRIVER
@@ -452,34 +404,26 @@ class TemperaturePopup(
             lastRenderedTemp = current
         }
         if (isDriver) {
-            btnDefrostFront?.setActive(st.defrostFront)
-            btnDefrostRear?.setActive(st.defrostRear)
-            btnSteerHeat?.let {
-                it.text = if (st.steeringHeat > 0) "方向盘加热 ${st.steeringHeat} 档" else "方向盘加热"
-                it.setActive(st.steeringHeat > 0)
-            }
+            btnDefrostFront?.render("前挡加热", if (st.defrostFront) 1 else 0, st.defrostFront)
+            btnDefrostRear?.render("后挡加热", if (st.defrostRear) 1 else 0, st.defrostRear)
+            val isFastCool = !st.fanAuto && st.fanLevel >= 9 &&
+                (st.driverTempC?.let { it <= VehicleController.TEMP_MIN_C + 0.1f } == true)
+            val isFastHeat = !st.fanAuto && st.fanLevel >= 9 &&
+                (st.driverTempC?.let { it >= VehicleController.TEMP_MAX_C - 0.1f } == true)
+            btnFastCool?.render("极速降温", if (isFastCool) 1 else 0, isFastCool)
+            btnFastHeat?.render("极速升温", if (isFastHeat) 1 else 0, isFastHeat)
+            val steerText = if (st.steeringHeat > 0) "方向盘加热 ${st.steeringHeat} 档" else "方向盘加热"
+            btnSteerHeat?.render(steerText, st.steeringHeat, st.steeringHeat > 0)
         } else {
             val sync = Prefs.syncTemp(ctx)
-            btnDualSync?.let {
-                it.text = if (sync) "双温同步" else "双温同步 关"
-                it.setActive(sync)
-            }
+            btnDualSync?.render(if (sync) "双温同步" else "双温同步 关", if (sync) 1 else 0, sync)
             renderCabinTemperature()
-            btnAutoSeat?.let {
-                val on = Prefs.autoSeatComfort(ctx)
-                it.text = if (on) "自动通风/加热" else "自动通风/加热 关"
-                it.setActive(on)
-            }
-            btnSmartAutoHold?.let {
-                val on = Prefs.smartAutoHold(ctx)
-                it.text = if (on) "Smart Auto Hold" else "Smart Auto Hold 关"
-                it.setActive(on)
-            }
-            btnDriveOutside?.let {
-                val on = Prefs.autoDriveOutside(ctx)
-                it.text = if (on) "自动内外循环" else "自动内外循环 关"
-                it.setActive(on)
-            }
+            val autoSeatOn = Prefs.autoSeatComfort(ctx)
+            btnAutoSeat?.render(if (autoSeatOn) "自动通风/加热" else "自动通风/加热 关", if (autoSeatOn) 1 else 0, autoSeatOn)
+            val holdOn = Prefs.smartAutoHold(ctx)
+            btnSmartAutoHold?.render(if (holdOn) "Smart Auto Hold" else "Smart Auto Hold 关", if (holdOn) 1 else 0, holdOn)
+            val outsideOn = Prefs.autoDriveOutside(ctx)
+            btnDriveOutside?.render(if (outsideOn) "自动内外循环" else "自动内外循环 关", if (outsideOn) 1 else 0, outsideOn)
         }
     }
 
@@ -491,25 +435,12 @@ class TemperaturePopup(
             Prefs.CABIN_DISPLAY_LABEL -> CabinTemperatureLabel.readout(ctx)
             else -> "关闭温度显示"
         }
-        if (button.text.toString() != title) button.text = title
-        button.setActive(mode != Prefs.CABIN_DISPLAY_OFF)
-        // 1st bar: OFF (default), 2nd bar: ISLAND, 3rd bar: LABEL
         val activeIndex = when (mode) {
             Prefs.CABIN_DISPLAY_ISLAND -> 1
             Prefs.CABIN_DISPLAY_LABEL -> 2
             else -> 0
         }
-        val dimBarColor = (DockIconView.popupFg and 0x00FFFFFF) or 0x38000000
-        val offActiveBarColor = (DockIconView.popupFg and 0x00FFFFFF) or 0x73000000
-        for (i in 0 until 3) {
-            val gd = cabinModeBars[i]?.background as? android.graphics.drawable.GradientDrawable ?: continue
-            val color = when {
-                i != activeIndex -> dimBarColor
-                mode == Prefs.CABIN_DISPLAY_OFF -> offActiveBarColor
-                else -> DockIconView.accentColor
-            }
-            gd.setColor(color)
-        }
+        button.render(title, activeIndex, mode != Prefs.CABIN_DISPLAY_OFF)
     }
 
     /** 档位显示：超出可调范围显示 "--" */

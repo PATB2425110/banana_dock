@@ -1,7 +1,10 @@
 package com.car.dockbar.ui
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
@@ -11,6 +14,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.DrawableRes
+import androidx.core.graphics.PathParser
 import com.car.dockbar.R
 import com.car.dockbar.util.Prefs
 import kotlin.math.roundToInt
@@ -186,13 +190,17 @@ class VolumeDockButton(context: Context, iconPx: Int) : FrameLayout(context) {
 
 /**
  * 独立风速图标按钮：风扇缩到 0.8，右下角显示档位数字，AUTO 时显示蓝色 A。
+ * 开启时按风速档位逐片填充（1..2→1片、3..4→2片、5..6→3片、7..8→4片、9→4片+中心；AUTO 1..5→1..5），
+ * 26.0℃ 及以下用蓝色，26.5℃ 及以上用橙色。
  */
 class FanDockButton(context: Context, private val iconPx: Int) : FrameLayout(context) {
-    private val icon = DockIconView(
+    private val scaledIconPx = (iconPx * 0.8f).roundToInt().coerceAtLeast(1)
+    private val iconOff = DockIconView(
         context,
         R.drawable.ic_fan_off,
-        (iconPx * 0.8f).roundToInt().coerceAtLeast(1)
+        scaledIconPx
     )
+    private val bladeView = FanBladeView(context, scaledIconPx)
     private val tvLevel = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_PX, iconPx * 0.2f * 2f)
         setTextColor(DockIconView.fgColor)
@@ -223,6 +231,8 @@ class FanDockButton(context: Context, private val iconPx: Int) : FrameLayout(con
 
     private var shownLevel: Int = -1
     private var shownAuto: Boolean = false
+    private var shownStage: Int = -1
+    private var shownWarm: Boolean? = null
 
     init {
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
@@ -231,15 +241,16 @@ class FanDockButton(context: Context, private val iconPx: Int) : FrameLayout(con
         isFocusable = false
         clipChildren = false
         clipToPadding = false
-        icon.isClickable = false
-        icon.background = null
+        iconOff.isClickable = false
+        iconOff.background = null
 
-        addView(icon, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(iconOff, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(bladeView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(badge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply {
             marginStart = (DockEntryViewFactory.FAN_ICON_FIXED_WIDTH_PX / 2f + iconPx * 0.38f).roundToInt()
             bottomMargin = badgeInset + 25
         })
-        renderFan(0, false)
+        renderFan(0, false, null)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -253,14 +264,25 @@ class FanDockButton(context: Context, private val iconPx: Int) : FrameLayout(con
         }
     }
 
-    fun renderFan(level: Int, auto: Boolean) {
-        if (shownLevel == level && shownAuto == auto) return
-        val wasOff = !shownAuto && shownLevel <= 0
+    fun renderFan(level: Int, auto: Boolean, driverTempC: Float? = null) {
+        val temp = driverTempC ?: Prefs.lastDriverTempC(context)
+        val warm = temp != null && temp >= 26.5f
         val nowOff = !auto && level <= 0
+        val stage = when {
+            nowOff -> 0
+            auto -> if (level <= 0) 1 else level.coerceIn(1, 5)
+            else -> ((level + 1) / 2).coerceIn(1, 5)
+        }
+        if (shownLevel == level && shownAuto == auto && shownStage == stage && shownWarm == warm) return
         shownLevel = level
         shownAuto = auto
-        if (shownLevel == level && (wasOff != nowOff || shownLevel == 0)) {
-            icon.setIcon(if (nowOff) R.drawable.ic_fan_off else R.drawable.ic_fan)
+        shownStage = stage
+        shownWarm = warm
+
+        iconOff.visibility = if (nowOff) VISIBLE else GONE
+        bladeView.visibility = if (nowOff) GONE else VISIBLE
+        if (!nowOff) {
+            bladeView.update(stage, if (warm) COLOR_ORANGE else COLOR_BLUE)
         }
         tvLevel.text = when {
             level > 0 -> level.toString()
@@ -271,9 +293,67 @@ class FanDockButton(context: Context, private val iconPx: Int) : FrameLayout(con
     }
 
     internal fun refreshColors() {
-        icon.refreshTint()
+        iconOff.refreshTint()
+        bladeView.invalidate()
         tvLevel.setTextColor(DockIconView.fgColor)
         tvAuto.setTextColor(DockIconView.accentColor)
+    }
+
+    private class FanBladeView(ctx: Context, private val iconPx: Int) : View(ctx) {
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4.2f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val bladePaths = arrayOf(
+            PathParser.createPathFromPathData("M34.8,36.2 C35.8,41.5 36.5,49.5 32.5,51.8 C28.5,54.0 21.5,51.5 21.8,46.8 C22.0,43.0 26.5,42.0 28.8,37.2 Z"), // bottom
+            PathParser.createPathFromPathData("M27.8,34.8 C22.5,35.8 14.5,36.5 12.2,32.5 C10.0,28.5 12.5,21.5 17.2,21.8 C21.0,22.0 22.0,26.5 26.8,28.8 Z"), // left
+            PathParser.createPathFromPathData("M29.2,27.8 C28.2,22.5 27.5,14.5 31.5,12.2 C35.5,10.0 42.5,12.5 42.2,17.2 C42.0,21.0 37.5,22.0 35.2,26.8 Z"), // top
+            PathParser.createPathFromPathData("M36.2,29.2 C41.5,28.2 49.5,27.5 51.8,31.5 C54.0,35.5 51.5,42.5 46.8,42.2 C43.0,42.0 42.0,37.5 37.2,35.2 Z")  // right
+        )
+        private val hubPath: Path = PathParser.createPathFromPathData("M32,27.5 A4.5,4.5 0 1,1 32,36.5 A4.5,4.5 0 1,1 32,27.5 Z")
+
+        private var stage = 1
+        private var fillColor = COLOR_BLUE
+
+        fun update(newStage: Int, newColor: Int) {
+            if (stage == newStage && fillColor == newColor) return
+            stage = newStage
+            fillColor = newColor
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val scale = iconPx / 64f
+            val left = (width - iconPx) / 2f
+            val top = (height - iconPx) / 2f
+            val fg = DockIconView.fgColor
+            strokePaint.color = (fg and 0x00FFFFFF) or (((Color.alpha(fg) * 0.9f).roundToInt().coerceIn(0, 255)) shl 24)
+            fillPaint.color = fillColor
+
+            canvas.save()
+            canvas.translate(left, top)
+            canvas.scale(scale, scale)
+            for (i in bladePaths.indices) {
+                val p = bladePaths[i]
+                if (i < stage) canvas.drawPath(p, fillPaint)
+                canvas.drawPath(p, strokePaint)
+            }
+            if (stage >= 5) {
+                canvas.drawPath(hubPath, fillPaint)
+            }
+            canvas.drawPath(hubPath, strokePaint)
+            canvas.restore()
+        }
+    }
+
+    companion object {
+        private const val COLOR_BLUE = 0xFF38BDF8.toInt()
+        private const val COLOR_ORANGE = 0xFFFF8A00.toInt()
     }
 }
 
