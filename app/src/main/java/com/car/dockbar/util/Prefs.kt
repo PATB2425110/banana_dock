@@ -81,6 +81,11 @@ object Prefs {
     internal fun setStatusBarTemperatureYPx(ctx: Context, px: Int) =
         sp(ctx).edit().putInt(STATUS_BAR_TEMPERATURE_Y_KEY, px).apply()
 
+    internal fun resetStatusBarTemperaturePosition(ctx: Context) = sp(ctx).edit()
+        .remove(STATUS_BAR_TEMPERATURE_X_KEY)
+        .remove(STATUS_BAR_TEMPERATURE_Y_KEY)
+        .apply()
+
     // ---------------- Dock 外观 ----------------
     /** 圆角半径（px），默认 0；外观页滑条保存到 corner_radius_px_square。 */
     fun cornerRadiusPx(ctx: Context) = sp(ctx).getInt("corner_radius_px_square", 0)

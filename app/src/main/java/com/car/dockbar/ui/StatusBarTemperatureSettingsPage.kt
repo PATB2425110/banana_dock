@@ -1,6 +1,11 @@
 package com.car.dockbar.ui
 
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.Button
 import android.widget.LinearLayout
+import androidx.core.content.ContextCompat
+import com.car.dockbar.R
 import com.car.dockbar.util.Prefs
 
 internal class StatusBarTemperatureSettingsPage(activity: MainActivity, root: LinearLayout) :
@@ -16,8 +21,27 @@ internal class StatusBarTemperatureSettingsPage(activity: MainActivity, root: Li
                 )
             }
         }.build()
+        val sliders = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        position.addView(sliders, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        showPositionSliders(sliders)
+        position.addView(Button(this).apply {
+            text = "重置位置"
+            textSize = 14f
+            minimumHeight = dp(48)
+            setBackgroundResource(R.drawable.bg_settings_secondary_button)
+            setTextColor(ContextCompat.getColorStateList(context, R.color.settings_action_text))
+            setOnClickListener {
+                Prefs.resetStatusBarTemperaturePosition(context)
+                showPositionSliders(sliders)
+            }
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+    }
+
+    private fun showPositionSliders(sliders: LinearLayout) {
+        // 初始值在绑定滑杆监听器前设置，自动坐标不会被写成自定义坐标。
+        sliders.removeAllViews()
         addSeekRow(
-            position, "左右位置（X）",
+            sliders, "左右位置（X）",
             Prefs.statusBarTemperatureXPx(this) ?: StatusBarTemperatureOverlay.defaultReferenceXPx(activity),
             Prefs.STATUS_BAR_TEMPERATURE_MAX_X_PX,
             format = { "$it px" },
@@ -27,7 +51,7 @@ internal class StatusBarTemperatureSettingsPage(activity: MainActivity, root: Li
             separateValue = true,
         )
         addSeekRow(
-            position, "上下位置（Y）",
+            sliders, "上下位置（Y）",
             Prefs.statusBarTemperatureYPx(this),
             Prefs.STATUS_BAR_TEMPERATURE_MAX_Y_PX,
             format = { "$it px" },
