@@ -11,13 +11,13 @@
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
     <path
-        android:pathData="M32.4 36.1 C37.0 35.0 42.8 35.0 48.4 35.8 C52.2 36.4 54.4 38.3 54.4 41.4 C54.4 44.7 51.8 46.8 47.0 46.8 H26.8 C24.7 46.8 24.4 45.0 26.2 43.7 C29.4 41.4 31.2 39.2 31.0 37.0 C30.9 36.3 31.5 35.9 32.4 36.1 Z"
+        android:pathData="M31.8 38.6 C36.4 38.4 41.4 35.8 46.4 35.8 C50.8 35.8 54.4 37.8 54.4 41.4 C54.4 44.8 52.0 47.0 48.4 47.0 H27.0 C24.9 47.0 24.6 45.4 26.4 44.1 C29.2 42.1 30.8 40.4 31.0 39.4 C31.1 38.9 31.4 38.6 31.8 38.6 Z"
         android:strokeColor="#F5F5F7"
         android:strokeWidth="3.3"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
     <path
-        android:pathData="M23.5 54.4 H48.5 M25.4 51.8 L22.4 54.4 L25.4 57.0 M46.6 51.8 L49.6 54.4 L46.6 57.0"
+        android:pathData="M23.5 54.7 H48.5 M25.4 52.1 L22.4 54.7 L25.4 57.3 M46.6 52.1 L49.6 54.7 L46.6 57.3"
         android:strokeColor="#F5F5F7"
         android:strokeWidth="3.0"
         android:strokeLineCap="round"
