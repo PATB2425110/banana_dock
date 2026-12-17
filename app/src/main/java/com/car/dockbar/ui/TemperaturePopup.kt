@@ -101,6 +101,7 @@ class TemperaturePopup(
     // 右栏 副驾
     private var btnDualSync: TextView? = null
     private var btnCabinTemp: TextView? = null
+    private val cabinModeBars = arrayOfNulls<View>(3)
     private var btnAutoSeat: TextView? = null
     private var btnSmartAutoHold: TextView? = null
     private var btnDriveOutside: TextView? = null
@@ -282,13 +283,62 @@ class TemperaturePopup(
                 render(VehicleController.state)
                 resetTimer()
             }
-            // ── [P06] 车内温度（三态切换：温度灵动岛 / 车内温度显示 / 关闭温度显示） ──
-            btnCabinTemp = funcBtn("车内温度") {
-                Prefs.cycleCabinTempDisplayMode(ctx)
-                renderCabinTemperature()
-                onCabinTemperatureDisplayChanged?.invoke()
-                resetTimer()
+            // ── [P06] 车内温度（三态切换：关闭温度显示 / 温度灵动岛 / 车内温度显示 + 3 段档位条） ──
+            val cabinBox = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = ContextCompat.getDrawable(ctx, R.drawable.bg_item_press)
+                minimumHeight = dp(40)
+                minimumWidth = dp(116)
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                isClickable = true
+                setOnClickListener {
+                    Prefs.cycleCabinTempDisplayMode(ctx)
+                    renderCabinTemperature()
+                    onCabinTemperatureDisplayChanged?.invoke()
+                    resetTimer()
+                }
             }
+            val cabinText = TextView(ctx).apply {
+                textSize = sp(14f)
+                typeface = AppFont.bold(ctx)
+                gravity = Gravity.CENTER
+                setTextColor(DockIconView.popupFg)
+            }
+            btnCabinTemp = cabinText
+            cabinBox.addView(
+                cabinText,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+            val barsRow = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            for (i in 0 until 3) {
+                val bar = View(ctx).apply {
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = dp(2).toFloat()
+                        setColor(0x38FFFFFF)
+                    }
+                }
+                cabinModeBars[i] = bar
+                barsRow.addView(
+                    bar,
+                    LinearLayout.LayoutParams(dp(20), dp(3)).apply {
+                        if (i > 0) marginStart = dp(4)
+                    }
+                )
+            }
+            cabinBox.addView(
+                barsRow,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+            )
             // ── [P07] 自动通风/加热（高于25°主驾通风 / 低于15°主副驾加热） ──
             btnAutoSeat = funcBtn("自动通风/加热") {
                 val next = !Prefs.autoSeatComfort(ctx)
@@ -308,7 +358,7 @@ class TemperaturePopup(
                 resetTimer()
             }
             rightCol.addView(btnDualSync, funcLp())
-            rightCol.addView(btnCabinTemp, funcLp())
+            rightCol.addView(cabinBox, funcLp())
             rightCol.addView(btnAutoSeat, funcLp())
             rightCol.addView(btnSmartAutoHold, funcLp())
             btnDriveOutside = funcBtn("自动内外循环 关") {
@@ -443,6 +493,23 @@ class TemperaturePopup(
         }
         if (button.text.toString() != title) button.text = title
         button.setActive(mode != Prefs.CABIN_DISPLAY_OFF)
+        // 1st bar: OFF (default), 2nd bar: ISLAND, 3rd bar: LABEL
+        val activeIndex = when (mode) {
+            Prefs.CABIN_DISPLAY_ISLAND -> 1
+            Prefs.CABIN_DISPLAY_LABEL -> 2
+            else -> 0
+        }
+        val dimBarColor = (DockIconView.popupFg and 0x00FFFFFF) or 0x38000000
+        val offActiveBarColor = (DockIconView.popupFg and 0x00FFFFFF) or 0x73000000
+        for (i in 0 until 3) {
+            val gd = cabinModeBars[i]?.background as? android.graphics.drawable.GradientDrawable ?: continue
+            val color = when {
+                i != activeIndex -> dimBarColor
+                mode == Prefs.CABIN_DISPLAY_OFF -> offActiveBarColor
+                else -> DockIconView.accentColor
+            }
+            gd.setColor(color)
+        }
     }
 
     /** 档位显示：超出可调范围显示 "--" */

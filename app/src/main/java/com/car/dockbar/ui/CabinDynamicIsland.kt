@@ -33,6 +33,8 @@ internal class CabinDynamicIsland(
     private val wm: WindowManager
 ) {
     private var islandView: IslandView? = null
+    private var mountedWm: WindowManager? = null
+    private var mountedType: Int = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
 
     fun show(
         tempReadout: String,
@@ -40,11 +42,25 @@ internal class CabinDynamicIsland(
         albumArt: Bitmap?,
         nightMode: Boolean
     ) {
-        val view = islandView ?: IslandView(ctx).also { created ->
+        val a11y = ForegroundAppService.instance
+        val targetType = if (a11y != null) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        }
+        val targetWm = if (a11y != null) {
+            a11y.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: wm
+        } else {
+            wm
+        }
+        if (islandView != null && mountedType != targetType) {
+            hide()
+        }
+        val view = islandView ?: IslandView(a11y ?: ctx).also { created ->
             val params = WindowManager.LayoutParams(
                 WINDOW_WIDTH_PX,
                 WINDOW_HEIGHT_PX,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                targetType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -56,11 +72,13 @@ internal class CabinDynamicIsland(
                 setTitle("Banana_Dock.CabinIsland")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setFitInsetsTypes(0)
             }
-            val added = runCatching { wm.addView(created, params) }
-                .onFailure { Logx.e("温度灵动岛：悬浮窗挂载失败", it) }
+            val added = runCatching { targetWm.addView(created, params) }
+                .onFailure { Logx.e("温度灵动岛：悬浮窗挂载失败(type=$targetType)", it) }
                 .isSuccess
             if (!added) return
             islandView = created
+            mountedWm = targetWm
+            mountedType = targetType
         }
         view.updateState(tempReadout, isPlaying, albumArt, nightMode)
     }
@@ -71,9 +89,11 @@ internal class CabinDynamicIsland(
 
     fun hide() {
         val view = islandView ?: return
+        val activeWm = mountedWm ?: wm
         islandView = null
+        mountedWm = null
         view.release()
-        runCatching { wm.removeViewImmediate(view) }
+        runCatching { activeWm.removeViewImmediate(view) }
             .onFailure { Logx.e("温度灵动岛：悬浮窗移除失败", it) }
     }
 
@@ -93,7 +113,7 @@ internal class CabinDynamicIsland(
         }
         private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             typeface = AppFont.regular(ctx)
-            textSize = TEXT_SIZE_PX
+            textSize = CLOCK_TEXT_SIZE_PX
             color = Color.WHITE
         }
         private val artPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -112,6 +132,12 @@ internal class CabinDynamicIsland(
         private var albumArt: Bitmap? = null
         private var expandProgress = 0f
         private var animator: ValueAnimator? = null
+        private val collapseRunnable = Runnable {
+            if (playing) {
+                playing = false
+                animateTo(0f)
+            }
+        }
 
         fun updateState(
             readout: String,
@@ -134,9 +160,17 @@ internal class CabinDynamicIsland(
                 dirty = true
             }
             refreshClockInternal()
-            if (playing != isPlaying) {
-                playing = isPlaying
-                animateTo(if (isPlaying) 1f else 0f)
+            if (isPlaying) {
+                removeCallbacks(collapseRunnable)
+                if (!playing) {
+                    playing = true
+                    animateTo(1f)
+                    return
+                }
+            } else if (playing) {
+                removeCallbacks(collapseRunnable)
+                postDelayed(collapseRunnable, COLLAPSE_DELAY_MS)
+                if (dirty) invalidate()
                 return
             }
             if (dirty) invalidate()
@@ -173,6 +207,7 @@ internal class CabinDynamicIsland(
         }
 
         fun release() {
+            removeCallbacks(collapseRunnable)
             animator?.cancel()
             animator = null
         }
@@ -185,7 +220,7 @@ internal class CabinDynamicIsland(
             val r = PILL_RADIUS_PX
             val sharedBaseline = TEXT_TOP_PX - WINDOW_TOP_PX - textBounds.top
             val textCenterLocal = (TEXT_TOP_PX - WINDOW_TOP_PX) + textBounds.height() / 2f
-            val pillTop = textCenterLocal - h / 2f
+            val pillTop = kotlin.math.round(textCenterLocal - PILL_HALF_REF_PX)
             val pillBottom = pillTop + h
             val pillMidY = pillTop + r
 
@@ -251,14 +286,13 @@ internal class CabinDynamicIsland(
             }
 
             // 2. Draw clock inside extended green area once extension reaches clock
-            // Share the exact same baseline as cabin temperature so digits and Chinese text align cleanly
             if (t > 0.05f) {
                 clockPaint.alpha = ((t - 0.05f) / 0.95f * 255f).toInt().coerceIn(0, 255)
-                canvas.drawText(clockText, clockLeftLocal, sharedBaseline, clockPaint)
+                canvas.drawText(clockText, clockLeftLocal, sharedBaseline - 1f, clockPaint)
             }
 
-            // 3. Draw cabin temperature (22px from screen top)
-            canvas.drawText(tempReadout, tempStartLocal, sharedBaseline, textPaint)
+            // 3. Draw cabin temperature
+            canvas.drawText(tempReadout, tempStartLocal, sharedBaseline - 1f, textPaint)
 
             // 4. Draw album art (inscribed square centered vertically on the capsule/text centerline)
             val art = albumArt
@@ -267,9 +301,15 @@ internal class CabinDynamicIsland(
                 val cx = NOTE_CENTER_X_PX - WINDOW_LEFT_PX
                 val cy = pillMidY
 
-                // Inscribed square strictly inside the circle's inner diameter (preserve stock white circle)
-                val halfSide = (NOTE_SQUARE_SIDE_PX / 2f) * lerp(0.75f, 1f, t)
-                artRect.set(cx - halfSide, cy - halfSide, cx + halfSide, cy + halfSide)
+                // Album art bounds: expand 4px left & top, shrink 1px right & bottom
+                val scale = lerp(0.75f, 1f, t)
+                val halfSide = (NOTE_SQUARE_SIDE_PX / 2f) * scale
+                artRect.set(
+                    cx - halfSide - 4f * scale,
+                    cy - halfSide - 4f * scale,
+                    cx + halfSide - 1f * scale,
+                    cy + halfSide - 1f * scale
+                )
                 artClipPath.reset()
                 artClipPath.addRoundRect(artRect, 3f, 3f, Path.Direction.CW)
                 artPaint.alpha = artAlpha
@@ -288,24 +328,27 @@ internal class CabinDynamicIsland(
         private const val WINDOW_TOP_PX = 10f
         private const val WINDOW_WIDTH_PX = 688
         private const val WINDOW_HEIGHT_PX = 52
+        private const val PILL_HALF_REF_PX = 22f
         private const val PILL_HEIGHT_PX = 42f
         private const val PILL_RADIUS_PX = 21f
         private const val TEXT_TOP_PX = 22f
 
-        private const val STOCK_RIGHT_ARC_LEFT_PX = 881f
+        private const val STOCK_RIGHT_ARC_LEFT_PX = 877f
         private const val CLOCK_LEFT_PX = 926f
-        private const val GAP_CLOCK_TO_TEMP_PX = 25f
+        private const val GAP_CLOCK_TO_TEMP_PX = 33f
         private const val PILL_END_PADDING_PX = 18f
         private const val TEXT_SIZE_PX = 29f
+        private const val CLOCK_TEXT_SIZE_PX = 31f
 
         private const val NOTE_CENTER_X_PX = 654f
         private const val NOTE_CIRCLE_RADIUS_PX = 17f
-        private const val NOTE_SQUARE_SIDE_PX = 22f
+        private const val NOTE_SQUARE_SIDE_PX = 28f
 
         private const val COLOR_IDLE_BG = 0x8F000000.toInt()
         private const val COLOR_GREEN_NIGHT = 0xFF339586.toInt()
         private const val COLOR_GREEN_DAY = 0xFF48B5A5.toInt()
-        private const val ANIM_DURATION_MS = 420L
+        private const val ANIM_DURATION_MS = 525L
+        private const val COLLAPSE_DELAY_MS = 3000L
         private const val BEZIER_CIRCLE_KAPPA = 0.55228475f
     }
 }

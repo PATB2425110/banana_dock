@@ -483,6 +483,16 @@ object VehicleController {
     /** watcher 回调：把某个通道的原始值并入当前 State（无效读数不覆盖已知状态） */
     private fun applyRaw(key: String, raw: Int) {
         val c = appCtx ?: return
+        if (key == "temp_dual") {
+            boolOf(raw)?.let { dual ->
+                if (Prefs.syncTemp(c) != dual) {
+                    Prefs.setSyncTemp(c, dual)
+                    Logx.d("双温同步：车机回调同步为 ${if (dual) "开" else "关"}")
+                    update(state)
+                }
+            }
+            return
+        }
         update(withRaw(state, key, raw, c))
     }
 
@@ -607,6 +617,12 @@ object VehicleController {
             tempFromRaw("temp_passenger", rawTempP, c)?.let { t -> s = s.copy(passengerTempC = t) }
         }
 
+        readDualState(c)?.let { dual ->
+            if (Prefs.syncTemp(c) != dual) {
+                Prefs.setSyncTemp(c, dual)
+                Logx.d("双温同步：刷新回读车机状态为 ${if (dual) "开" else "关"}")
+            }
+        }
         update(s)
         applyAutomaticComfort(c)
 
@@ -1903,19 +1919,22 @@ object VehicleController {
             Logx.d("调温已下发：目标 %.1f℃（zone=0x%x），回读延后到停手 1 秒后".format(target, zone))
             scheduleTempReadback(driver, f, zone, target)
             if (Prefs.syncTemp(ctx)) {
-                val otherKey = if (driver) "temp_passenger" else "temp_driver"
-                val otherZone = VehicleChannels.zoneOf(ctx, otherKey)
-                val ook = VehicleBridge.writeTempViaGlyCar(f, otherZone, target) ||
-                    VehicleBridge.writeTempCustomize(f, otherZone, target)
-                if (ook) {
-                    update(
-                        if (driver) state.copy(passengerTempC = target)
-                        else state.copy(driverTempC = target)
-                    )
+                val carDualOn = driver && readDualState(ctx) == true
+                if (!carDualOn) {
+                    val otherKey = if (driver) "temp_passenger" else "temp_driver"
+                    val otherZone = VehicleChannels.zoneOf(ctx, otherKey)
+                    val ook = VehicleBridge.writeTempViaGlyCar(f, otherZone, target) ||
+                        VehicleBridge.writeTempCustomize(f, otherZone, target)
+                    if (ook) {
+                        update(
+                            if (driver) state.copy(passengerTempC = target)
+                            else state.copy(driverTempC = target)
+                        )
+                    }
                 }
                 // ★★ v1.4.83：调温时不再写 DUAL 通道 —— 该通道在车机侧是「翻转」语义，
                 //   每次调温都写会导致「每第二次调节把双温同步关掉」。
-                //   「同步」的本意是同时写另一侧温度（上面已写），无需重设车机双温开关。
+                //   车机双温已开启时调主驾温度不再手动写副驾，避免把车机双温指示灯顶灭。
             }
             // ★ v1.4.97 #3：合并刷新（连点只跑最后一次）
             scheduleRefresh(ctx)
@@ -1925,18 +1944,21 @@ object VehicleController {
         val ok = writeChannelCandidates(ctx, key, listOf(dir, if (dir == 1) 2 else 1))
         if (ok) {
             if (Prefs.syncTemp(ctx)) {
-                val otherKey = if (driver) "temp_passenger" else "temp_driver"
-                val otherDir = if (step > 0) 1 else 2
-                if (writeChannelCandidates(ctx, otherKey, listOf(otherDir))) {
-                    update(
-                        if (driver) state.copy(passengerTempC = next)
-                        else state.copy(driverTempC = next)
-                    )
+                val carDualOn = driver && readDualState(ctx) == true
+                if (!carDualOn) {
+                    val otherKey = if (driver) "temp_passenger" else "temp_driver"
+                    val otherDir = if (step > 0) 1 else 2
+                    if (writeChannelCandidates(ctx, otherKey, listOf(otherDir))) {
+                        update(
+                            if (driver) state.copy(passengerTempC = next)
+                            else state.copy(driverTempC = next)
+                        )
+                    }
                 }
                 // 双温同步本身也试着告诉车机
                 // ★★ v1.4.83：调温时不再写 DUAL 通道 —— 该通道在车机侧是「翻转」语义，
                 //   每次调温都写会导致「每第二次调节把双温同步关掉」。
-                //   「同步」的本意是同时写另一侧温度（上面已写），无需重设车机双温开关。
+                //   车机双温已开启时调主驾温度不再手动写副驾，避免把车机双温指示灯顶灭。
             }
             scheduleRefresh(ctx)   // ★ v3.4：合并刷新（连点只跑最后一次）
             Logx.d("调温 ${if (driver) "主驾" else "副驾"} ${if (step > 0) "+" else ""}$step 档 → 档位=$dir OK（本地推算 ${"%.1f".format(next)}℃）")
