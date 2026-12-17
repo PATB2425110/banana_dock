@@ -52,12 +52,9 @@ import com.car.dockbar.ui.state.DockState
 import com.car.dockbar.ui.state.DockStateMachine
 // HideReason 是 DockStateMachine 的内部枚举，必须从嵌套类名导入
 import com.car.dockbar.ui.state.DockStateMachine.HideReason
-import com.car.dockbar.ui.AirFlowDrawable
 import com.car.dockbar.ui.AirDirectionPopup
 import com.car.dockbar.ui.DockStatusLabel
 import com.car.dockbar.ui.HvacControlPopup
-import com.car.dockbar.ui.RecircDrawable
-import com.car.dockbar.ui.SeatVentDrawable
 import com.car.dockbar.util.IntentLauncher
 import com.car.dockbar.util.LogUploader
 import com.car.dockbar.util.Logx
