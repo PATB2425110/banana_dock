@@ -1574,8 +1574,8 @@ class DockOverlayService : Service() {
                     albumArt = if (mode == CabinDynamicIsland.Mode.MUSIC) mi.art else null,
                     nightMode = darkText || Prefs.isNightMode(this),
                     style = style,
-                    songTitle = if (mode == CabinDynamicIsland.Mode.MUSIC) mi.title else "",
-                    songArtist = if (mode == CabinDynamicIsland.Mode.MUSIC) mi.artist else "",
+                    songTitle = if (mode == CabinDynamicIsland.Mode.MUSIC) mi.rawTitle else "",
+                    songArtist = if (mode == CabinDynamicIsland.Mode.MUSIC) mi.rawArtist else "",
                     collapseImmediately = inPlaybackSource
                 )
             }

@@ -21,6 +21,7 @@ import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import android.text.TextUtils
 import com.car.dockbar.util.Logx
+import com.car.dockbar.util.Prefs
 
 /**
  * 系统媒体信息读取（MediaSession）。
@@ -36,7 +37,9 @@ object MediaBridge {
         val album: String = "",
         val art: Bitmap? = null,
         val isPlaying: Boolean = false,
-        val sourcePackageName: String? = null
+        val sourcePackageName: String? = null,
+        val rawTitle: String = title,
+        val rawArtist: String = artist
     )
 
     private val main = Handler(Looper.getMainLooper())
@@ -82,6 +85,8 @@ object MediaBridge {
     private var flymeArt: Bitmap? = null
     private var flymePlaying = false
     private var usingFlyme = false
+    @Volatile
+    private var lastPlayedPkg: String = ""
 
     private val sessionListener =
         MediaSessionManager.OnActiveSessionsChangedListener { sessions ->
@@ -532,16 +537,14 @@ object MediaBridge {
         val ps = runCatching { c?.playbackState }.getOrNull()
         val packageName = runCatching { c?.packageName }.getOrNull()
 
-        val title = mediaTitle(md, packageName).orEmpty()
+        val rawTitle = md?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
         val album = md?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
-        val artist = if (packageName == FANSHU) {
-            album
-        } else {
-            md?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-                ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-                ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
-                ?: ""
-        }
+        val rawArtist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+            ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
+            ?: ""
+        val title = mediaTitle(md, packageName).orEmpty()
+        val artist = if (packageName == FANSHU) album else rawArtist
         val art = pickArt(md)
         // ★ v1.4.74：专辑图诊断 —— 把 MediaMetadata 里所有 key 打出来，
         //   这样就知道播放器到底填了什么（Bitmap? URI? 都没有?）
@@ -581,6 +584,8 @@ object MediaBridge {
         val usesNotificationTitle = !isRealTitle(title) && isRealTitle(noteTitle)
         val showTitle = if (usesNotificationTitle) noteTitle else title
         val showArtist = if (isRealTitle(title)) artist else if (noteArtist.isNotEmpty()) noteArtist else artist
+        val showRawTitle = if (!isRealTitle(rawTitle) && isRealTitle(noteTitle)) noteTitle else rawTitle
+        val showRawArtist = if (isRealTitle(rawTitle)) rawArtist else if (noteArtist.isNotEmpty()) noteArtist else rawArtist
         val showArt = art ?: noteArt
 
         publish(
@@ -592,7 +597,9 @@ object MediaBridge {
                 album = album,
                 art = showArt,
                 isPlaying = playing || (usingNote && notePlaying()),
-                sourcePackageName = packageName ?: FLYME_MUSIC.takeIf { usesNotificationTitle }
+                sourcePackageName = packageName ?: FLYME_MUSIC.takeIf { usesNotificationTitle },
+                rawTitle = showRawTitle,
+                rawArtist = showRawArtist
             )
         )
     }
@@ -951,7 +958,14 @@ object MediaBridge {
             return launchPackage(ctx, pkg)
         }
         if (usingNote && isRealTitle(noteTitle)) return openFlyme(ctx)
-        if (pkg.isNullOrBlank()) return false
+        if (pkg.isNullOrBlank() || pkg == "com.android.bluetooth") {
+            val lastPkg = lastPlayedPkg.ifBlank { Prefs.lastMusicPkg(ctx) }
+            if (lastPkg.isNotBlank() && lastPkg != "com.android.bluetooth") {
+                Logx.d("媒体：无当前播放，跳转上一次播放应用 $lastPkg")
+                if (launchPackage(ctx, lastPkg)) return true
+            }
+            return false
+        }
         return launchPackage(ctx, pkg)
     }
 
@@ -978,6 +992,12 @@ object MediaBridge {
 
     private fun publish(i: MediaInfo) {
         info = i
+        val srcPkg = i.sourcePackageName
+        if (i.isPlaying && !srcPkg.isNullOrBlank() && srcPkg != "com.android.bluetooth" && srcPkg != lastPlayedPkg) {
+            lastPlayedPkg = srcPkg
+            appCtx?.let { Prefs.setLastMusicPkg(it, srcPkg) }
+            Logx.d("媒体：记录上一次播放应用 $srcPkg")
+        }
         main.post {
             val snapshot = runCatching { listeners.toList() }.getOrDefault(emptyList())
             snapshot.forEach { runCatching { it(i) } }

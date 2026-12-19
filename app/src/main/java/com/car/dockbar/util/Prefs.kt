@@ -183,6 +183,11 @@ object Prefs {
     /** ② 音乐卡片在没有媒体会话时的兜底播放器 */
     fun musicPkg(ctx: Context) = sp(ctx).getString("music_pkg", null) ?: DEF_MUSIC_PKG
 
+    /** 最近一次实际播放音乐的应用包名（无音乐播放时点击音乐卡片优先跳回） */
+    fun lastMusicPkg(ctx: Context): String = sp(ctx).getString("last_music_pkg", "") ?: ""
+    fun setLastMusicPkg(ctx: Context, pkg: String) =
+        sp(ctx).edit().putString("last_music_pkg", pkg).apply()
+
     /**
      * ★ v1.4.96：**最近任务（后台应用列表）**入口包名。
      * 车机上实测是 `com.geely.recents`（日志里出现过「前台 com.geely.recents」）。
