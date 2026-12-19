@@ -1,6 +1,17 @@
 # Banana_Dock 当前实现与交接索引
 
-更新日期：2026-12-16。本文描述当前代码，不把旧交接文档中的故障推测当作当前已验证结论。
+更新日期：2026-12-19。本文描述当前代码，不把旧交接文档中的故障推测当作当前已验证结论。
+
+## 2026-12-19 近期增量（4.1.x → 4.1.2 / 453）
+
+- **温度灵动岛与三态切换**（`CabinDynamicIsland.kt`）：优化实心底色、领克细体 23px 字高、垂直居中对齐、三档进度条指示及双温同步状态展示。
+- **弹窗按钮档位指示条与独立风速图标**（`TemperaturePopup.kt`、`DockItemViews.kt`）：增加档位指示条及独立风速 5 档温控渐变叶片图标。
+- **Flyme 音乐接入补充**：新增 `media/FlymeMusicClient.kt` 并调整 `MediaBridge.kt`。
+- **设置页「悬浮 Dock 栏 → 运行与权限」卡片新增作者油箱与联系入口**（`SettingsPageLayout.kt`）：
+  - 在「前台应用检测」权限项下方按相同间距（顶部 `18dp`、标题与按钮间距 `10dp`）增加「作者的油箱」标题行。
+  - 标题行左侧文字对齐上方「前台应用检测」，右侧为 `60dp × 24dp` 红色低电量矢量图标（`res/drawable/ic_low_battery_red.xml`，使用 `@color/warn`），对齐上方 `20sp`「已授权」文字宽度与视觉高度。
+  - 下方新增两个同款按钮（`给作者的油箱注入某种神秘液体` / `联系这位叼毛`），采用 `WRAP_CONTENT` + `weight = 1f` 先按内容测量再均分剩余宽度，与上方权限按钮左右边缘对齐且不超出卡片框。
+  - 点击按钮后在屏幕正中间弹出正方形二维码（尺寸为屏幕短边的 `0.62 × 0.7 = 0.434`），使用 `res/drawable-nodpi/qr_fuel_author.jpg` 与 `qr_contact_author.jpg`；点击图片本身不关闭，点击图片以外任意区域立即消失。
 
 ## 2026-11-16 自动舒适修复增量
 
@@ -16,9 +27,9 @@
 ## 版本与交付
 
 - 应用名：`Banana_Dock`；包名/namespace：`com.car.dockbar`。
-- `versionName`：`4.0.16`；`versionCode`：`450`。
-- Release：`app/build/outputs/apk/release/Banana_Dock-4.0.16.apk`。
-- Debug：`app/build/outputs/apk/debug/Banana_Dock-4.0.16-debug.apk`。
+- `versionName`：`4.1.2`；`versionCode`：`453`。
+- Release：`app/build/outputs/apk/release/Banana_Dock-4.1.2.apk`。
+- Debug：`app/build/outputs/apk/debug/Banana_Dock-4.1.2-debug.apk`。
 - 沿用本地签名；同签名覆盖安装保留配置，不需要卸载/清数据。
 
 ## 用户确认的边界

@@ -1,6 +1,6 @@
 # Banana_Dock · 车机悬浮 Dock
 
-跑在安卓 9（API 28）车机上的悬浮 Dock。当前版本 **4.0.16**（versionCode 450）。
+跑在安卓 9（API 28）车机上的悬浮 Dock。当前版本 **4.1.2**（versionCode 453）。
 
 - 包名：`com.car.dockbar`
 - 应用名：`Banana_Dock`
@@ -193,7 +193,7 @@ GitHub Actions 要与本机签名一致，需要配置以下 Secrets，并在 wo
 
 仓库已有 [Publish APK workflow](.github/workflows/release-apk.yml)：默认分支推送含发布关键词（如“发布”、`release`）的提交，或手动运行时，构建并使用四个 Secrets 重签 APK，然后发布版本、`update.json` 和 `SHA256SUMS`。普通文档提交不应带发布关键词，以免无意触发发布。
 
-注意当前命名差异：Gradle 本地输出为 `Banana_Dock-4.0.apk`，现有 workflow 发布阶段仍命名为 `CarDockBar-4.0.apk`、Release 标题仍为 `CarDockBar 4.0`。本次只同步文档，没有修改远程 CI 的命名或发布策略。`.github/signing/ci-test.jks` 为已有 CI 测试文件，不是本机正在使用的签名，不要替代 Secrets 内的实际 keystore。
+注意当前命名：Gradle 本地输出与现有 workflow 发布阶段已统一为 `Banana_Dock-<version>.apk`（当前 `Banana_Dock-4.1.2.apk`）。`.github/signing/ci-test.jks` 为已有 CI 测试文件，不是本机正在使用的签名，不要替代 Secrets 内的实际 keystore。
 
 ## 八、编译
 
@@ -203,7 +203,7 @@ JDK 用 Android Studio 自带的 JBR。`JAVA_HOME` 指到 `C:\Program Files\Andr
 .\gradlew :app:assembleRelease
 ```
 
-产物：`app/build/outputs/apk/release/Banana_Dock-4.0.14.apk`。
+产物：`app/build/outputs/apk/release/Banana_Dock-4.1.2.apk`。
 
 ## 九、文档与验证范围
 
