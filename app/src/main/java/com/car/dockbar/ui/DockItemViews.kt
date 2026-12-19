@@ -193,14 +193,18 @@ class VolumeDockButton(context: Context, iconPx: Int) : FrameLayout(context) {
  * 开启时按风速档位逐片填充（1..2→1片、3..4→2片、5..6→3片、7..8→4片、9→4片+中心；AUTO 1..5→1..5），
  * 26.0℃ 及以下用蓝色，26.5℃ 及以上用橙色。
  */
-class FanDockButton(context: Context, private val iconPx: Int) : FrameLayout(context) {
+class FanDockButton(
+    context: Context,
+    private val iconPx: Int,
+    private val outlineStyle: Boolean = false
+) : FrameLayout(context) {
     private val scaledIconPx = (iconPx * 0.8f).roundToInt().coerceAtLeast(1)
     private val iconOff = DockIconView(
         context,
-        R.drawable.ic_fan_off,
+        if (outlineStyle) R.drawable.ic_fan_outline_off else R.drawable.ic_fan_off,
         scaledIconPx
     )
-    private val bladeView = FanBladeView(context, scaledIconPx)
+    private val bladeView = FanBladeView(context, scaledIconPx, outlineStyle)
     private val tvLevel = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_PX, iconPx * 0.2f * 2f)
         setTextColor(DockIconView.fgColor)
@@ -301,23 +305,39 @@ class FanDockButton(context: Context, private val iconPx: Int) : FrameLayout(con
         tvAuto.setTextColor(if (shownWarm == true) COLOR_ORANGE else COLOR_BLUE)
     }
 
-    private class FanBladeView(ctx: Context, private val iconPx: Int) : View(ctx) {
+    private class FanBladeView(
+        ctx: Context,
+        private val iconPx: Int,
+        private val outlineStyle: Boolean
+    ) : View(ctx) {
         private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
         }
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 4.2f
+            strokeWidth = if (outlineStyle) 2.0f else 4.2f
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
-        private val bladePaths = arrayOf(
-            PathParser.createPathFromPathData("M34.8,36.2 C35.8,41.5 36.5,49.5 32.5,51.8 C28.5,54.0 21.5,51.5 21.8,46.8 C22.0,43.0 26.5,42.0 28.8,37.2 Z"), // bottom
-            PathParser.createPathFromPathData("M27.8,34.8 C22.5,35.8 14.5,36.5 12.2,32.5 C10.0,28.5 12.5,21.5 17.2,21.8 C21.0,22.0 22.0,26.5 26.8,28.8 Z"), // left
-            PathParser.createPathFromPathData("M29.2,27.8 C28.2,22.5 27.5,14.5 31.5,12.2 C35.5,10.0 42.5,12.5 42.2,17.2 C42.0,21.0 37.5,22.0 35.2,26.8 Z"), // top
-            PathParser.createPathFromPathData("M36.2,29.2 C41.5,28.2 49.5,27.5 51.8,31.5 C54.0,35.5 51.5,42.5 46.8,42.2 C43.0,42.0 42.0,37.5 37.2,35.2 Z")  // right
+        private val bladePaths = if (outlineStyle) {
+            arrayOf(
+                PathParser.createPathFromPathData("M37.2907,39.1381C39.5036,42.8508 40.3213,46.3752 39.5227,47.9834C38.7242,49.5916 37.9257,51.1999 30.7399,51.1999C24.5515,51.1999 22.7554,48.7875 22.7554,48.7875C22.7554,48.7875 26.7469,45.5711 29.1422,41.5505C30.633,39.0481 31.4153,35.961 31.7935,33.9864C31.9387,33.2281 32.9094,32.9401 33.3908,33.5437C34.4234,34.8383 35.9214,36.8408 37.2907,39.1381Z"), // bottom
+                PathParser.createPathFromPathData("M16.0163,39.523C17.6245,40.3215 21.1488,39.5039 24.8615,37.2909C27.1588,35.9216 29.1614,34.4236 30.456,33.3911C31.0596,32.9097 30.7715,31.939 30.0132,31.7937C28.0386,31.4155 24.9515,30.6333 22.4492,29.1424C18.4286,26.7471 15.2121,22.7556 15.2121,22.7556C15.2121,22.7556 12.7998,24.5517 12.7998,30.7402C12.7998,37.9259 14.4081,38.7245 16.0163,39.523Z"), // left
+                PathParser.createPathFromPathData("M26.709,24.8615C24.496,21.1488 23.6784,17.6245 24.4769,16.0163C25.2754,14.4081 26.074,12.7998 33.2597,12.7998C39.4482,12.7998 41.2442,15.2121 41.2442,15.2121C41.2442,15.2121 37.2528,18.4286 34.8574,22.4492C33.3666,24.9515 32.5844,28.0386 32.2062,30.0132C32.0609,30.7715 31.0902,31.0596 30.6088,30.456C29.5763,29.1614 28.0783,27.1588 26.709,24.8615Z"), // top
+                PathParser.createPathFromPathData("M39.1381,26.7091C42.8508,24.4962 46.3752,23.6785 47.9834,24.477C49.5916,25.2756 51.1999,26.0741 51.1999,33.2599C51.1999,39.4483 48.7875,41.2444 48.7875,41.2444C48.7875,41.2444 45.5711,37.2529 41.5505,34.8576C39.0481,33.3668 35.9611,32.5845 33.9864,32.2063C33.2282,32.0611 32.9401,31.0904 33.5437,30.609C34.8383,29.5764 36.8408,28.0784 39.1381,26.7091Z")  // right
+            )
+        } else {
+            arrayOf(
+                PathParser.createPathFromPathData("M34.8,36.2 C35.8,41.5 36.5,49.5 32.5,51.8 C28.5,54.0 21.5,51.5 21.8,46.8 C22.0,43.0 26.5,42.0 28.8,37.2 Z"), // bottom
+                PathParser.createPathFromPathData("M27.8,34.8 C22.5,35.8 14.5,36.5 12.2,32.5 C10.0,28.5 12.5,21.5 17.2,21.8 C21.0,22.0 22.0,26.5 26.8,28.8 Z"), // left
+                PathParser.createPathFromPathData("M29.2,27.8 C28.2,22.5 27.5,14.5 31.5,12.2 C35.5,10.0 42.5,12.5 42.2,17.2 C42.0,21.0 37.5,22.0 35.2,26.8 Z"), // top
+                PathParser.createPathFromPathData("M36.2,29.2 C41.5,28.2 49.5,27.5 51.8,31.5 C54.0,35.5 51.5,42.5 46.8,42.2 C43.0,42.0 42.0,37.5 37.2,35.2 Z")  // right
+            )
+        }
+        private val hubPath: Path = PathParser.createPathFromPathData(
+            if (outlineStyle) "M32,29.5 A2.5,2.5 0 1,1 32,34.5 A2.5,2.5 0 1,1 32,29.5 Z"
+            else "M32,27.5 A4.5,4.5 0 1,1 32,36.5 A4.5,4.5 0 1,1 32,27.5 Z"
         )
-        private val hubPath: Path = PathParser.createPathFromPathData("M32,27.5 A4.5,4.5 0 1,1 32,36.5 A4.5,4.5 0 1,1 32,27.5 Z")
 
         private var stage = 1
         private var fillColor = COLOR_BLUE
@@ -348,7 +368,9 @@ class FanDockButton(context: Context, private val iconPx: Int) : FrameLayout(con
             if (stage >= 5) {
                 canvas.drawPath(hubPath, fillPaint)
             }
-            canvas.drawPath(hubPath, strokePaint)
+            if (!outlineStyle || stage >= 5) {
+                canvas.drawPath(hubPath, strokePaint)
+            }
             canvas.restore()
         }
     }

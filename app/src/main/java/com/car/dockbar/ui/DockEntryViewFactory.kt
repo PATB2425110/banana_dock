@@ -258,6 +258,19 @@ class DockEntryViewFactory(
                 BuiltEntry(v, sp, sep, BindKind.FAN_ICON, fixedWidthPx = FAN_ICON_FIXED_WIDTH_PX)
             }
 
+            Builtin.FAN_ICON_OUTLINE -> {
+                val v = FanDockButton(ctx, iconPx, outlineStyle = true)
+                v.setOnClickListener {
+                    if (!VehicleController.state.fanAuto && VehicleController.state.fanLevel <= 0) {
+                        VehicleController.fanStep(ctx, 1)
+                    } else {
+                        VehicleController.setFanOff(ctx)
+                    }
+                }
+                v.setOnLongClickListener { VehicleController.toggleFanAuto(ctx); true }
+                BuiltEntry(v, sp, sep, BindKind.FAN_ICON, fixedWidthPx = FAN_ICON_FIXED_WIDTH_PX)
+            }
+
             // ★ v1.4.34：座椅按钮单击 → 座椅弹窗（通风/加热档位，不再进座椅设置 App）
             Builtin.SEAT -> BuiltEntry(
                 icon(R.drawable.ic_seat_open, iconPx, preserveClimateArrows = true) { view ->

@@ -108,6 +108,10 @@ enum class Builtin(
     FAN_ICON(
         "fan_icon", "风速图标", 2, false,
         "独立风速图标（无左右调节按钮，宽为风速组合的 2/3）；关闭时单击开 1 档，开启时单击关闭，长按切换 AUTO"
+    ),
+    FAN_ICON_OUTLINE(
+        "fan_icon_outline", "风速图标（细线）", 2, false,
+        "独立风速细线空心图标（功能与显示同「风速图标」，保留 5 档温控渐变配色）；关闭时单击开 1 档，开启时单击关闭，长按切换 AUTO"
     );
 
     companion object {

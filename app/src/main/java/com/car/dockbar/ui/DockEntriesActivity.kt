@@ -422,6 +422,7 @@ class DockEntriesActivity : AppCompatActivity() {
         Builtin.DEFROST_REAR -> R.drawable.ic_rear_defrost
         Builtin.STEERING_HEAT -> R.drawable.ic_sw_heat_03
         Builtin.FAN_ICON -> R.drawable.ic_fan
+        Builtin.FAN_ICON_OUTLINE -> R.drawable.ic_fan_outline
         else -> R.drawable.ic_car
     }
 

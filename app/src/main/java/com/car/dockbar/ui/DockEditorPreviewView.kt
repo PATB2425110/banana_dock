@@ -167,6 +167,7 @@ internal class DockEditorPreviewView(context: Context) : View(context) {
             Builtin.MUSIC -> 336
             Builtin.FAN_COMBO -> DockEntryViewFactory.FAN_COMBO_FIXED_WIDTH_PX
             Builtin.FAN_ICON -> DockEntryViewFactory.FAN_ICON_FIXED_WIDTH_PX
+        Builtin.FAN_ICON_OUTLINE -> DockEntryViewFactory.FAN_ICON_FIXED_WIDTH_PX
             Builtin.TEMP_DRIVER, Builtin.TEMP_PASSENGER -> DockEntryViewFactory.TEMP_VALUE_LOCKED_WIDTH_PX
             else -> DockEntryViewFactory.fixedWidthFor(entry.span)
         }
