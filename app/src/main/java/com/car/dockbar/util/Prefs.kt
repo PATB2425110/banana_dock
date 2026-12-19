@@ -101,12 +101,13 @@ object Prefs {
     const val CABIN_DISPLAY_OFF = 0
     const val CABIN_DISPLAY_LABEL = 1
     const val CABIN_DISPLAY_ISLAND = 2
+    const val CABIN_DISPLAY_OSN25 = 3
 
     fun cabinTempDisplayMode(ctx: Context): Int {
         val prefs = sp(ctx)
         if (prefs.contains("cabin_temp_display_mode")) {
             return prefs.getInt("cabin_temp_display_mode", CABIN_DISPLAY_OFF)
-                .coerceIn(CABIN_DISPLAY_OFF, CABIN_DISPLAY_ISLAND)
+                .coerceIn(CABIN_DISPLAY_OFF, CABIN_DISPLAY_OSN25)
         }
         return if (prefs.getBoolean("show_cabin_temperature", false)) {
             CABIN_DISPLAY_LABEL
@@ -116,7 +117,7 @@ object Prefs {
     }
 
     fun setCabinTempDisplayMode(ctx: Context, mode: Int) {
-        val clamped = mode.coerceIn(CABIN_DISPLAY_OFF, CABIN_DISPLAY_ISLAND)
+        val clamped = mode.coerceIn(CABIN_DISPLAY_OFF, CABIN_DISPLAY_OSN25)
         sp(ctx).edit()
             .putInt("cabin_temp_display_mode", clamped)
             .putBoolean("show_cabin_temperature", clamped != CABIN_DISPLAY_OFF)
@@ -126,7 +127,8 @@ object Prefs {
     fun cycleCabinTempDisplayMode(ctx: Context): Int {
         val next = when (cabinTempDisplayMode(ctx)) {
             CABIN_DISPLAY_OFF -> CABIN_DISPLAY_ISLAND
-            CABIN_DISPLAY_ISLAND -> CABIN_DISPLAY_LABEL
+            CABIN_DISPLAY_ISLAND -> CABIN_DISPLAY_OSN25
+            CABIN_DISPLAY_OSN25 -> CABIN_DISPLAY_LABEL
             else -> CABIN_DISPLAY_OFF
         }
         setCabinTempDisplayMode(ctx, next)
@@ -136,6 +138,13 @@ object Prefs {
     fun showCabinTemperature(ctx: Context) = cabinTempDisplayMode(ctx) == CABIN_DISPLAY_LABEL
     fun setShowCabinTemperature(ctx: Context, enabled: Boolean) =
         setCabinTempDisplayMode(ctx, if (enabled) CABIN_DISPLAY_LABEL else CABIN_DISPLAY_OFF)
+
+    fun islandKeepInSourceApp(ctx: Context): Boolean =
+        sp(ctx).getBoolean("island_keep_in_source_app", false)
+
+    fun setIslandKeepInSourceApp(ctx: Context, enabled: Boolean) {
+        sp(ctx).edit().putBoolean("island_keep_in_source_app", enabled).apply()
+    }
 
     // ---------------- 跳转入口 ----------------
     // ---- 跳转入口默认值：来自车机实测日志，用户可在配置页覆盖 ----

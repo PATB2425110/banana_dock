@@ -23,4 +23,5 @@
     <item name="settingsPopupDurationRow" type="id" />
     <item name="settingsFadeDurationRow" type="id" />
     <item name="settingsAutoFanRow" type="id" />
+    <item name="settingsIslandKeepInSourceRow" type="id" />
 </resources>

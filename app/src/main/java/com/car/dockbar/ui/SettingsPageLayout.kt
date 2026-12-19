@@ -1,13 +1,17 @@
 package com.car.dockbar.ui
 
 import android.app.Activity
+import android.app.Dialog
 import android.content.Context
+import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -29,6 +33,37 @@ internal class SettingsPageLayout(private val activity: Activity) {
     private fun take(view: View): View {
         (view.parent as? ViewGroup)?.removeView(view)
         return view
+    }
+
+    private fun showQrDialog(resId: Int) {
+        val dialog = Dialog(activity)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.setCancelable(true)
+
+        val overlay = FrameLayout(activity).apply {
+            setBackgroundColor(0x99000000.toInt())
+            setOnClickListener { dialog.dismiss() }
+        }
+        val dm = activity.resources.displayMetrics
+        val qrSize = (minOf(dm.widthPixels, dm.heightPixels) * 0.62f * 0.7f).toInt()
+        val qrView = ImageView(activity).apply {
+            setImageResource(resId)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            isClickable = true
+        }
+        overlay.addView(
+            qrView,
+            FrameLayout.LayoutParams(qrSize, qrSize, Gravity.CENTER)
+        )
+
+        dialog.setContentView(overlay)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(0x00000000))
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        dialog.show()
     }
 
     private fun text(value: String, size: Float, secondary: Boolean = false) = TextView(activity).apply {
@@ -388,6 +423,77 @@ internal class SettingsPageLayout(private val activity: Activity) {
             add(access, permission, 18)
         }
 
+        val authorBlock = column()
+        val authorHeader = row().apply { gravity = Gravity.CENTER_VERTICAL }
+        authorHeader.addView(
+            text("作者的油箱", 16f).apply {
+                setTextColor(color(R.color.settings_text))
+                includeFontPadding = true
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        authorHeader.addView(
+            ImageView(activity).apply {
+                setImageResource(R.drawable.ic_low_battery_red)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = "低电量"
+            },
+            LinearLayout.LayoutParams(dp(60), dp(24))
+        )
+        authorBlock.addView(authorHeader, params())
+
+        val authorRow = row().apply {
+            isBaselineAligned = false
+        }
+        val fuelBtn = Button(activity).apply {
+            text = "给作者的油箱注入某种神秘液体"
+            textSize = 14f
+            minHeight = dp(44)
+            minWidth = 0
+            minimumWidth = 0
+            maxLines = 2
+            isAllCaps = false
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = ContextCompat.getDrawable(activity, R.drawable.bg_settings_permission_button)
+            setTextColor(color(R.color.settings_on_accent))
+            setOnClickListener { showQrDialog(R.drawable.qr_fuel_author) }
+        }
+        val contactBtn = Button(activity).apply {
+            text = "联系这位叼毛"
+            textSize = 14f
+            minHeight = dp(44)
+            minWidth = 0
+            minimumWidth = 0
+            maxLines = 2
+            isAllCaps = false
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = ContextCompat.getDrawable(activity, R.drawable.bg_settings_permission_button)
+            setTextColor(color(R.color.settings_on_accent))
+            setOnClickListener { showQrDialog(R.drawable.qr_contact_author) }
+        }
+        authorRow.addView(
+            fuelBtn,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                1f
+            )
+        )
+        authorRow.addView(
+            contactBtn,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                1f
+            ).apply {
+                marginStart = dp(10)
+            }
+        )
+        authorBlock.addView(authorRow, params(10))
+        add(access, authorBlock, 18)
+
         val actions = row().apply { gravity = Gravity.CENTER_VERTICAL }
         page.addView(actions, params(24))
         actions.addView(text("尺寸调整后，点击“应用布局”生效", 13f, true),
@@ -524,7 +630,8 @@ internal class SettingsPageLayout(private val activity: Activity) {
         val duration = activity.findViewById<View>(R.id.settingsPopupDurationRow)
         val fade = activity.findViewById<View>(R.id.settingsFadeDurationRow)
         val auto = activity.findViewById<View>(R.id.settingsAutoFanRow)
-        listOf(manage, summary, manageApps, grid, popup, duration, fade, auto).forEach { take(it) }
+        val islandKeep = activity.findViewById<View>(R.id.settingsIslandKeepInSourceRow)
+        listOf(manage, summary, manageApps, grid, popup, duration, fade, auto, islandKeep).forEach { take(it) }
         page.removeAllViews()
         page.background = null
         page.setPadding(0, 0, 0, 0)
@@ -571,50 +678,64 @@ internal class SettingsPageLayout(private val activity: Activity) {
         add(apps, grid, 12)
         apps.addView(text("快捷应用显示在 Dock 的应用面板中", 13f, true), params(18))
 
-        val feedback = card(right, "交互与反馈", "控制状态提示与显示动画")
-        feedback.setPadding(dp(26), dp(24), dp(26), dp(22))
-        (feedback.getChildAt(1).layoutParams as LinearLayout.LayoutParams).topMargin = dp(8)
-        popup.setPadding(0, dp(8), 0, dp(8))
-        duration.setPadding(0, dp(6), 0, dp(6))
-        fade.setPadding(0, dp(6), 0, dp(6))
+        val feedback = card(right, "交互与反馈")
+        feedback.setPadding(dp(26), dp(20), dp(26), dp(18))
+        popup.setPadding(0, dp(6), 0, dp(6))
+        duration.setPadding(0, dp(4), 0, dp(4))
+        fade.setPadding(0, dp(4), 0, dp(4))
         fun compactDivider() {
             feedback.addView(View(activity).apply { setBackgroundColor(0x12FFFFFF) },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
-                    topMargin = dp(16)
-                    bottomMargin = dp(6)
+                    topMargin = dp(12)
+                    bottomMargin = dp(4)
                 })
         }
         add(feedback, popup, 8)
         compactDivider()
-        add(feedback, duration, 6)
+        add(feedback, duration, 4)
         compactDivider()
-        add(feedback, fade, 6)
+        add(feedback, fade, 4)
 
-        // Wrap the actual controls instead of forcing them into a zero-height weighted card.
         val autoCard = card(right, "AUTO 风道档位").apply {
-            setPadding(dp(26), dp(20), dp(26), dp(20))
-            minimumHeight = dp(164)
+            setPadding(dp(26), dp(16), dp(26), dp(14))
         }
-        auto.setPadding(0, dp(4), 0, dp(4))
-        add(autoCard, auto, 10)
-        columns.balance(left, right, feedback, autoCard)
+        auto.setPadding(0, dp(2), 0, dp(2))
+        add(autoCard, auto, 6)
+
+        val islandCard = column().apply {
+            background = ContextCompat.getDrawable(activity, R.drawable.bg_card)
+            setPadding(dp(26), dp(16), dp(26), dp(16))
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        right.addView(islandCard, params(22))
+        islandKeep.setPadding(0, dp(2), 0, dp(2))
+        add(islandCard, islandKeep, 0)
+        columns.balance(left, right, feedback, autoCard, islandCard)
     }
 }
 
-/** Distribute spare vertical space without shrinking either card below its real content height. */
+/** Distribute spare vertical space without shrinking any card below its real content height. */
 private class BalancedDockSettingsColumns(context: Context) : LinearLayout(context) {
     private lateinit var leftColumn: LinearLayout
     private lateinit var rightColumn: LinearLayout
     private lateinit var feedback: LinearLayout
     private lateinit var auto: LinearLayout
+    private lateinit var island: LinearLayout
 
     init { orientation = HORIZONTAL }
 
-    fun balance(left: LinearLayout, right: LinearLayout, feedback: LinearLayout, auto: LinearLayout) {
+    fun balance(
+        left: LinearLayout,
+        right: LinearLayout,
+        feedback: LinearLayout,
+        auto: LinearLayout,
+        island: LinearLayout
+    ) {
         leftColumn = left
         rightColumn = right
         this.feedback = feedback
         this.auto = auto
+        this.island = island
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -627,15 +748,21 @@ private class BalancedDockSettingsColumns(context: Context) : LinearLayout(conte
         }
         val feedbackHeight = naturalHeight(feedback)
         val autoHeight = naturalHeight(auto)
+        val islandHeight = naturalHeight(island)
         val fp = feedback.layoutParams as LayoutParams
         val ap = auto.layoutParams as LayoutParams
-        val margins = fp.topMargin + fp.bottomMargin + ap.topMargin + ap.bottomMargin
-        val contentHeight = feedbackHeight + autoHeight + margins +
+        val ip = island.layoutParams as LayoutParams
+        val margins = fp.topMargin + fp.bottomMargin + ap.topMargin + ap.bottomMargin +
+            ip.topMargin + ip.bottomMargin
+        val contentHeight = feedbackHeight + autoHeight + islandHeight + margins +
             rightColumn.paddingTop + rightColumn.paddingBottom
         val extra = (leftColumn.measuredHeight - contentHeight).coerceAtLeast(0)
-        val feedbackExtra = (extra * .6f).toInt()
+        val feedbackExtra = (extra * .45f).toInt()
+        val autoExtra = (extra * .15f).toInt()
+        val islandExtra = extra - feedbackExtra - autoExtra
         fp.height = feedbackHeight + feedbackExtra
-        ap.height = autoHeight + extra - feedbackExtra
+        ap.height = autoHeight + autoExtra
+        ip.height = islandHeight + islandExtra
         rightColumn.measure(MeasureSpec.makeMeasureSpec(rightColumn.measuredWidth, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(contentHeight + extra, MeasureSpec.EXACTLY))
         setMeasuredDimension(measuredWidth, resolveSizeAndState(

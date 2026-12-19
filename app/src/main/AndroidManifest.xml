@@ -59,6 +59,7 @@
         <package android:name="com.geely.hvac" />
         <package android:name="com.geely.dockbar" />
         <package android:name="com.android.launcher3" />
+        <package android:name="com.flyme.auto.music" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

@@ -76,6 +76,12 @@ object MediaBridge {
     private var centerArt: Bitmap? = null
     private var centerPlaying = false
     private var centerLabel = ""
+    private var flymeTitle = ""
+    private var flymeArtist = ""
+    private var flymeAlbum = ""
+    private var flymeArt: Bitmap? = null
+    private var flymePlaying = false
+    private var usingFlyme = false
 
     private val sessionListener =
         MediaSessionManager.OnActiveSessionsChangedListener { sessions ->
@@ -111,6 +117,7 @@ object MediaBridge {
 
     fun start(ctx: Context) {
         appCtx = ctx.applicationContext
+        FlymeMusicClient.start(appCtx!!)
         if (!hasPermission(ctx)) {
             Logx.e("媒体：没有通知使用权，音乐卡片将显示占位。请在主界面点「授权通知使用权」")
             if (!started) publish(MediaInfo())
@@ -133,6 +140,7 @@ object MediaBridge {
     }
 
     fun stop() {
+        appCtx?.let { FlymeMusicClient.stop(it) }
         if (!started) return
         runCatching { manager?.removeOnActiveSessionsChangedListener(sessionListener) }
         runCatching { controller?.unregisterCallback(controllerCallback) }
@@ -155,6 +163,7 @@ object MediaBridge {
     }
 
     fun refresh(ctx: Context) {
+        FlymeMusicClient.ensureConnected(ctx)
         if (!hasPermission(ctx)) {
             if (started) stop()
             return
@@ -304,9 +313,16 @@ object MediaBridge {
         val list = sessions ?: emptyList()
         if (list.isEmpty()) {
             if (usingNote && isRealTitle(noteTitle)) {
+                usingFlyme = false
                 publishNote()
                 return
             }
+            if (hasFlymeTrack()) {
+                usingFlyme = true
+                publishFlyme()
+                return
+            }
+            usingFlyme = false
             if (controller != null) {
                 runCatching { controller?.unregisterCallback(controllerCallback) }
                 controller = null
@@ -349,12 +365,22 @@ object MediaBridge {
         }
 
         val bestTitle = sessionTitle(best)
+        val bestPkg = runCatching { best?.packageName }.getOrNull()
+        val bestPlaying = best?.playbackState?.state == PlaybackState.STATE_PLAYING
         // 标准会话没有歌名时，保留 Flyme / QQ 通知里的那条
         if (usingNote && isRealTitle(noteTitle) && !isRealTitle(bestTitle)) {
+            usingFlyme = false
             publishNote()
             return
         }
         usingNote = false
+        // OneOS QQ音乐（com.flyme.auto.music）标准会话无歌名/封面，或当前正由它播放而其他会话未播时，采用 OpenManagerService 数据
+        if (hasFlymeTrack() && (!isRealTitle(bestTitle) || bestPkg == FLYME_MUSIC || (flymePlaying && !bestPlaying))) {
+            usingFlyme = true
+            publishFlyme()
+            return
+        }
+        usingFlyme = false
 
         if (best?.sessionToken == cur?.sessionToken) {
             publish()
@@ -413,6 +439,45 @@ object MediaBridge {
         if (pkg == "com.android.bluetooth" || pkg == FLYME_MUSIC) return false
         val items = DockNotificationListener.instance?.activeNotifications ?: return false
         return items.any { it.packageName == pkg && it.notification?.getLargeIcon() != null }
+    }
+
+    fun onFlymeTrack(
+        title: String,
+        artist: String,
+        album: String,
+        art: Bitmap?,
+        playing: Boolean
+    ) {
+        flymeTitle = title
+        flymeArtist = artist
+        flymeAlbum = album
+        flymeArt = art
+        flymePlaying = playing
+        main.post {
+            if (started) {
+                val sessions = runCatching { manager?.getActiveSessions(component) }.getOrNull()
+                bindBest(sessions)
+            } else if (hasFlymeTrack()) {
+                usingFlyme = true
+                publishFlyme()
+            }
+        }
+    }
+
+    private fun hasFlymeTrack(): Boolean = isRealTitle(flymeTitle)
+
+    private fun publishFlyme() {
+        publish(
+            MediaInfo(
+                hasSession = true,
+                title = flymeTitle,
+                artist = flymeArtist,
+                album = flymeAlbum,
+                art = flymeArt,
+                isPlaying = flymePlaying,
+                sourcePackageName = FLYME_MUSIC
+            )
+        )
     }
 
     /** 媒体中心推来的当前曲目。有歌名时盖过空的蓝牙会话。 */
@@ -825,6 +890,10 @@ object MediaBridge {
     // =====================================================================
 
     fun playPause() {
+        if (usingFlyme && hasFlymeTrack()) {
+            FlymeMusicClient.playPause(flymePlaying)
+            return
+        }
         if (usingNote && isRealTitle(noteTitle)) {
             val c = controller
             val pkg = runCatching { c?.packageName }.getOrNull()
@@ -850,15 +919,24 @@ object MediaBridge {
     }
 
     fun next() {
+        if (usingFlyme && hasFlymeTrack()) {
+            FlymeMusicClient.next()
+            return
+        }
         runCatching { controller?.transportControls?.skipToNext() }
     }
 
     fun previous() {
+        if (usingFlyme && hasFlymeTrack()) {
+            FlymeMusicClient.previous()
+            return
+        }
         runCatching { controller?.transportControls?.skipToPrevious() }
     }
 
     /** 打开当前播放器界面。成功返回 true，无会话或启动失败返回 false */
     fun openPlayer(ctx: Context): Boolean {
+        if (usingFlyme && hasFlymeTrack()) return openFlyme(ctx)
         val c = controller
         val title = sessionTitle(c)
         val pkg = runCatching { c?.packageName }.getOrNull()

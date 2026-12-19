@@ -284,8 +284,8 @@ class TemperaturePopup(
                 render(VehicleController.state)
                 resetTimer()
             }
-            // ── [P06] 车内温度（三态切换：关闭温度显示 / 温度灵动岛 / 车内温度显示 + 3 段档位条） ──
-            btnCabinTemp = segBtn("车内温度", 3) {
+            // ── [P06] 车内温度（四态切换：关闭温度显示 / 温度灵动岛 / OSN2.5 样式 / 车内温度显示 + 4 段档位条） ──
+            btnCabinTemp = segBtn("车内温度", 4) {
                 Prefs.cycleCabinTempDisplayMode(ctx)
                 renderCabinTemperature()
                 onCabinTemperatureDisplayChanged?.invoke()
@@ -432,12 +432,14 @@ class TemperaturePopup(
         val mode = Prefs.cabinTempDisplayMode(ctx)
         val title = when (mode) {
             Prefs.CABIN_DISPLAY_ISLAND -> "温度灵动岛"
+            Prefs.CABIN_DISPLAY_OSN25 -> "OSN2.5 样式"
             Prefs.CABIN_DISPLAY_LABEL -> CabinTemperatureLabel.readout(ctx)
             else -> "关闭温度显示"
         }
         val activeIndex = when (mode) {
             Prefs.CABIN_DISPLAY_ISLAND -> 1
-            Prefs.CABIN_DISPLAY_LABEL -> 2
+            Prefs.CABIN_DISPLAY_OSN25 -> 2
+            Prefs.CABIN_DISPLAY_LABEL -> 3
             else -> 0
         }
         button.render(title, activeIndex, mode != Prefs.CABIN_DISPLAY_OFF)

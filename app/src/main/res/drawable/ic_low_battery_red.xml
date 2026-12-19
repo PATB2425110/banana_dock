@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="60dp"
+    android:height="24dp"
+    android:viewportWidth="60"
+    android:viewportHeight="24">
+    <!-- 电池外框（拉长以对齐上方「已授权」三字宽度） -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M4.0,3.0 L50.5,3.0 A2.5,2.5 0 0,1 53.0,5.5 L53.0,18.5 A2.5,2.5 0 0,1 50.5,21.0 L4.0,21.0 A2.5,2.5 0 0,1 1.5,18.5 L1.5,5.5 A2.5,2.5 0 0,1 4.0,3.0 Z"
+        android:strokeColor="@color/warn"
+        android:strokeWidth="2.0" />
+    <!-- 右侧正极 -->
+    <path
+        android:fillColor="@color/warn"
+        android:pathData="M55.2,8.0 L57.2,8.0 A1.5,1.5 0 0,1 58.7,9.5 L58.7,14.5 A1.5,1.5 0 0,1 57.2,16.0 L55.2,16.0 Z" />
+    <!-- 左侧低电量红格 -->
+    <path
+        android:fillColor="@color/warn"
+        android:pathData="M5.4,6.4 L11.4,6.4 A1.0,1.0 0 0,1 12.4,7.4 L12.4,16.6 A1.0,1.0 0 0,1 11.4,17.6 L5.4,17.6 A1.0,1.0 0 0,1 4.4,16.6 L4.4,7.4 A1.0,1.0 0 0,1 5.4,6.4 Z" />
+</vector>

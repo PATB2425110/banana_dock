@@ -633,6 +633,15 @@ class MainActivity : AppCompatActivity() {
         )
         root.getChildAt(root.childCount - 1).id = R.id.settingsAutoFanRow
 
+        addSwitchRow(
+            root, "灵动岛是否在播放源app常驻",
+            Prefs.islandKeepInSourceApp(this)
+        ) {
+            Prefs.setIslandKeepInSourceApp(this, it)
+            sendBroadcast(Intent(DockOverlayService.ACTION_RELOAD).setPackage(packageName))
+        }
+        root.getChildAt(root.childCount - 1).id = R.id.settingsIslandKeepInSourceRow
+
         // --- 日夜模式背景（与外观/渐变设置放在一起） ---
         // ── [S06] 底色跟随系统日夜模式 ───────────────────
         addSwitchRow(

@@ -81,7 +81,7 @@ class DockEntryViewFactory(
     private val barHeightPx = Prefs.dockHeightPx(ctx)
 
     companion object {
-        const val HOME_TOUCH_WIDTH_PX = 140
+        const val HOME_TOUCH_WIDTH_PX = 150
         private const val HOME_TOUCH_HEIGHT_PX = 128
 
         /**
@@ -90,11 +90,11 @@ class DockEntryViewFactory(
          */
         const val FAN_COMBO_FIXED_WIDTH_PX = 220
 
-        /** 独立风速图标宽度：140px */
-        const val FAN_ICON_FIXED_WIDTH_PX = 140
+        /** 独立风速图标宽度：100px */
+        const val FAN_ICON_FIXED_WIDTH_PX = 100
 
-        /** 拆分后的主驾温度 / 副驾温度按钮锁定宽度：120px */
-        const val TEMP_VALUE_LOCKED_WIDTH_PX = 120
+        /** 拆分后的主驾温度 / 副驾温度按钮锁定宽度：100px */
+        const val TEMP_VALUE_LOCKED_WIDTH_PX = 100
 
         /**
          * ★ v3.13.9：**D08 的 ± 箭头图标 = 40px**（用户指定）。
@@ -108,7 +108,7 @@ class DockEntryViewFactory(
         /** 3 槽温度组合按钮（主驾/副驾）固定宽度 */
         const val SPAN3_FIXED_PX = 290
         /** 音乐卡弹性区间下限 */
-        const val MUSIC_MIN_WIDTH_PX = 295
+        const val MUSIC_MIN_WIDTH_PX = 310
         /** 音乐卡弹性区间上限 */
         const val MUSIC_MAX_WIDTH_PX = 500
 

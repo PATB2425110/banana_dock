@@ -50,11 +50,26 @@ class ForegroundAppService : AccessibilityService() {
     }
 
     /** 把延伸区上的单击交回下面的应用。窗口要先改成不接收触摸，否则这一下还会打在自己身上。 */
-    fun tap(x: Float, y: Float): Boolean {
+    fun tap(x: Float, y: Float, onDone: (() -> Unit)? = null): Boolean {
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0, 50)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        return runCatching { dispatchGesture(gesture, null, null) }.getOrDefault(false)
+        val callback = if (onDone != null) {
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    onDone()
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    onDone()
+                }
+            }
+        } else {
+            null
+        }
+        val ok = runCatching { dispatchGesture(gesture, callback, main) }.getOrDefault(false)
+        if (!ok) onDone?.invoke()
+        return ok
     }
 
     companion object {

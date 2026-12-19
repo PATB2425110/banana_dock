@@ -279,16 +279,18 @@ class FanDockButton(context: Context, private val iconPx: Int) : FrameLayout(con
         shownStage = stage
         shownWarm = warm
 
+        val activeColor = if (warm) COLOR_ORANGE else COLOR_BLUE
         iconOff.visibility = if (nowOff) VISIBLE else GONE
         bladeView.visibility = if (nowOff) GONE else VISIBLE
         if (!nowOff) {
-            bladeView.update(stage, if (warm) COLOR_ORANGE else COLOR_BLUE)
+            bladeView.update(stage, activeColor)
         }
         tvLevel.text = when {
             level > 0 -> level.toString()
             auto -> ""
             else -> "0"
         }
+        tvAuto.setTextColor(activeColor)
         tvAuto.visibility = if (auto) VISIBLE else GONE
     }
 
@@ -296,7 +298,7 @@ class FanDockButton(context: Context, private val iconPx: Int) : FrameLayout(con
         iconOff.refreshTint()
         bladeView.invalidate()
         tvLevel.setTextColor(DockIconView.fgColor)
-        tvAuto.setTextColor(DockIconView.accentColor)
+        tvAuto.setTextColor(if (shownWarm == true) COLOR_ORANGE else COLOR_BLUE)
     }
 
     private class FanBladeView(ctx: Context, private val iconPx: Int) : View(ctx) {

@@ -675,6 +675,7 @@ class DockOverlayService : Service() {
         hiddenByApp = hide
         stateMachine?.applyHiddenByApp(hide)
         syncSolidWithForeground()
+        renderCabinTemperatureLabel()
     }
 
     /** 开始监听前台应用变化（由 ForegroundAppService 无障碍服务写入） */
@@ -911,21 +912,46 @@ class DockOverlayService : Service() {
         }
     }
 
-    /** 延伸区上的单击。窗口先退出触摸，再把这一下交回下面的应用。 */
+    private var passThroughDispatchRunnable: Runnable? = null
+    private val passThroughRestoreRunnable = Runnable { restoreGestureTouchable() }
+
+    /** 延伸区上的单击。窗口先退出触摸，等 WMS/InputDispatcher 生效后再把点击交回下面的应用。 */
     private fun passThroughTap(x: Float, y: Float) {
         val svc = ForegroundAppService.instance
         if (svc == null) {
             Logx.d("点击透传失败：前台应用检测没开，延伸区上的单击送不下去")
             return
         }
+        passThroughDispatchRunnable?.let { main.removeCallbacks(it) }
+        main.removeCallbacks(passThroughRestoreRunnable)
         gestureForwarding = true
         setGestureTouchable(false)
-        val ok = svc.tap(x, y)
-        Logx.d("点击透传 ${x.toInt()},${y.toInt()} → $ok")
-        main.postDelayed({
+        val dispatch = Runnable {
+            passThroughDispatchRunnable = null
+            if (!gestureAttached) {
+                gestureForwarding = false
+                return@Runnable
+            }
+            val currentSvc = ForegroundAppService.instance
+            if (currentSvc == null) {
+                restoreGestureTouchable()
+                return@Runnable
+            }
+            val ok = currentSvc.tap(x, y) { restoreGestureTouchable() }
+            Logx.d("点击透传 ${x.toInt()},${y.toInt()} → $ok")
+            if (!ok) restoreGestureTouchable()
+        }
+        passThroughDispatchRunnable = dispatch
+        main.postDelayed(dispatch, 48L)
+        main.postDelayed(passThroughRestoreRunnable, 400L)
+    }
+
+    private fun restoreGestureTouchable() {
+        main.removeCallbacks(passThroughRestoreRunnable)
+        if (gestureAttached) {
             setGestureTouchable(true)
-            gestureForwarding = false
-        }, 180)
+        }
+        gestureForwarding = false
     }
 
     private fun setGestureTouchable(touchable: Boolean) {
@@ -938,6 +964,9 @@ class DockOverlayService : Service() {
 
     /** 卸载手势条（Dock 显示时） */
     private fun detachGestureStrip() {
+        passThroughDispatchRunnable?.let { main.removeCallbacks(it) }
+        passThroughDispatchRunnable = null
+        main.removeCallbacks(passThroughRestoreRunnable)
         if (!gestureAttached) return
         gestureView?.let { runCatching { wm.removeViewImmediate(it) } }
         gestureView = null
@@ -1504,7 +1533,8 @@ class DockOverlayService : Service() {
             cabinDynamicIsland?.hide()
             return
         }
-        when (Prefs.cabinTempDisplayMode(this)) {
+        val displayMode = Prefs.cabinTempDisplayMode(this)
+        when (displayMode) {
             Prefs.CABIN_DISPLAY_LABEL -> {
                 cabinDynamicIsland?.hide()
                 val label = cabinTemperatureLabel ?: CabinTemperatureLabel(this, wm).also {
@@ -1512,23 +1542,78 @@ class DockOverlayService : Service() {
                 }
                 label.show(CabinTemperatureLabel.readout(this))
             }
-            Prefs.CABIN_DISPLAY_ISLAND -> {
+            Prefs.CABIN_DISPLAY_ISLAND, Prefs.CABIN_DISPLAY_OSN25 -> {
                 cabinTemperatureLabel?.hide()
-                val island = cabinDynamicIsland ?: CabinDynamicIsland(this, wm).also {
+                val island = cabinDynamicIsland ?: CabinDynamicIsland(this, wm) {
+                    val opened = MediaBridge.openPlayer(this)
+                    if (!opened) {
+                        IntentLauncher.launch(
+                            this, "音乐",
+                            IntentLauncher.musicTarget(this),
+                            IntentLauncher.MUSIC_CANDIDATES
+                        )
+                    }
+                }.also {
                     cabinDynamicIsland = it
                 }
                 val mi = MediaBridge.info
+                val inPlaybackSource = if (Prefs.islandKeepInSourceApp(this)) {
+                    false
+                } else {
+                    isForegroundPlaybackSource(mi)
+                }
+                val mode = resolveIslandMode(mi, inPlaybackSource)
+                val style = if (displayMode == Prefs.CABIN_DISPLAY_OSN25) {
+                    CabinDynamicIsland.Style.OSN25
+                } else {
+                    CabinDynamicIsland.Style.OSN20
+                }
                 island.show(
                     tempReadout = CabinTemperatureLabel.readout(this),
-                    isPlaying = mi.hasSession && mi.isPlaying,
-                    albumArt = mi.art,
-                    nightMode = darkText || Prefs.isNightMode(this)
+                    mode = mode,
+                    albumArt = if (mode == CabinDynamicIsland.Mode.MUSIC) mi.art else null,
+                    nightMode = darkText || Prefs.isNightMode(this),
+                    style = style,
+                    songTitle = if (mode == CabinDynamicIsland.Mode.MUSIC) mi.title else "",
+                    songArtist = if (mode == CabinDynamicIsland.Mode.MUSIC) mi.artist else "",
+                    collapseImmediately = inPlaybackSource
                 )
             }
             else -> {
                 cabinTemperatureLabel?.hide()
                 cabinDynamicIsland?.hide()
             }
+        }
+    }
+
+    private fun isForegroundPlaybackSource(mi: MediaBridge.MediaInfo): Boolean {
+        val fgPkg = ForegroundTracker.currentPackage
+        val srcPkg = mi.sourcePackageName
+        return !fgPkg.isNullOrBlank() && !srcPkg.isNullOrBlank() && fgPkg == srcPkg
+    }
+
+    /** 胶囊状态优先级：SOS (#ED372D) > 通话 (#34C759) > 音乐 (#339586/#48B5A5) > 空闲黑底 */
+    private fun resolveIslandMode(
+        mi: MediaBridge.MediaInfo,
+        inPlaybackSource: Boolean = false
+    ): CabinDynamicIsland.Mode {
+        val ecall = runCatching {
+            android.provider.Settings.System.getInt(contentResolver, "setEcallFullScreen", 0)
+        }.getOrDefault(0)
+        if (ecall != 0) return CabinDynamicIsland.Mode.SOS
+
+        val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+        val audioMode = am?.mode ?: android.media.AudioManager.MODE_NORMAL
+        if (audioMode == android.media.AudioManager.MODE_IN_CALL ||
+            audioMode == android.media.AudioManager.MODE_IN_COMMUNICATION ||
+            audioMode == android.media.AudioManager.MODE_RINGTONE
+        ) {
+            return CabinDynamicIsland.Mode.CALL
+        }
+        return if (mi.hasSession && mi.isPlaying && !inPlaybackSource) {
+            CabinDynamicIsland.Mode.MUSIC
+        } else {
+            CabinDynamicIsland.Mode.IDLE
         }
     }
 
