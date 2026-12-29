@@ -75,9 +75,12 @@ object SensorBridge {
         }
     }
 
+    @Volatile
     private var sensorMgr: Any? = null
+    @Volatile
     private var latestMethod: Method? = null
     /** ★ v1.4.72：事件量读取方法 getSensorEvent(int) → int */
+    @Volatile
     private var eventMethod: Method? = null
 
     val isReady: Boolean get() = sensorMgr != null && latestMethod != null

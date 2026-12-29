@@ -146,6 +146,14 @@ object Prefs {
         sp(ctx).edit().putBoolean("island_keep_in_source_app", enabled).apply()
     }
 
+    /** 切换到音乐播放源 app 时，是否将 HOME 与音乐卡融合为「回到桌面」镜像布局（默认关，保留原显示方式） */
+    fun musicHomeFusionEnabled(ctx: Context): Boolean =
+        sp(ctx).getBoolean("music_home_fusion_enabled", false)
+
+    fun setMusicHomeFusionEnabled(ctx: Context, enabled: Boolean) {
+        sp(ctx).edit().putBoolean("music_home_fusion_enabled", enabled).apply()
+    }
+
     // ---------------- 跳转入口 ----------------
     // ---- 跳转入口默认值：来自车机实测日志，用户可在配置页覆盖 ----
     // 注意 getString(key, null) ?: DEF 的写法：显式存空串会返回空串，仍可清空

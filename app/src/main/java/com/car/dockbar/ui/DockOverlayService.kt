@@ -74,6 +74,7 @@ class DockOverlayService : Service() {
         /** 图标管理页改完条目后发这个广播 */
         const val ACTION_ENTRIES_CHANGED = "com.car.dockbar.action.ENTRIES_CHANGED"
         const val ACTION_MUSIC_SEPARATORS_CHANGED = "com.car.dockbar.action.MUSIC_SEPARATORS_CHANGED"
+        const val ACTION_MUSIC_HOME_FUSION_CHANGED = "com.car.dockbar.action.MUSIC_HOME_FUSION_CHANGED"
         /** 「打开时隐藏 Dock 的应用名单」改动后发这个广播，服务立刻按当前前台应用重算 */
         const val ACTION_APPS_CHANGED = "com.car.dockbar.action.APPS_CHANGED"
 
@@ -121,7 +122,9 @@ class DockOverlayService : Service() {
     private val main = Handler(Looper.getMainLooper())
 
     // --- 各控件引用（同一控件可能被用户重复添加，用列表保存） ---
+    private val homeViews = mutableListOf<DockIconView>()
     private val tempDriverViews = mutableListOf<DockValueView>()
+    private var dockEntryFactory: DockEntryViewFactory? = null
     private val tempPassengerViews = mutableListOf<DockValueView>()
     private val fanViews = mutableListOf<DockValueView>()
     private val fanIconViews = mutableListOf<FanDockButton>()
@@ -435,6 +438,8 @@ class DockOverlayService : Service() {
     }
 
     private fun clearBindings() {
+        homeViews.clear()
+        dockEntryFactory = null
         tempDriverViews.clear()
         tempPassengerViews.clear()
         fanViews.clear()
@@ -507,6 +512,11 @@ class DockOverlayService : Service() {
             onPressChanged = { down ->
                 if (down) stateMachine?.pauseAutoHide() else stateMachine?.onUserIdle()
             }
+            onFusedClick = {
+                onUserInteraction()
+                Logx.d("融合区单击 → 立即返回桌面")
+                IntentLauncher.goHome(ctx)
+            }
         }
         // 背景：渐变优先；未启用渐变则用纯色（可跟随日夜模式）
         applyBackground(layout)
@@ -529,11 +539,13 @@ class DockOverlayService : Service() {
             onShowVolume = { v -> showVolumePopup(v) },
             iconScale = iconScale
         )
+        dockEntryFactory = factory
         val entries: List<DockEntry> = DockEntries.load(ctx)
         for (e in entries) {
             val built = factory.create(e)
             layout.addItem(built)
             when (built.bind) {
+                BindKind.HOME -> homeViews += built.view as DockIconView
                 // ★ 组合控件（− 值 +）的数值 View 在 built.valueView 里；
                 //   独立值条目兜底直接取 built.view
                 BindKind.TEMP_DRIVER -> (built.valueView ?: built.view as? DockValueView)?.let { tempDriverViews += it }
@@ -675,6 +687,7 @@ class DockOverlayService : Service() {
         hiddenByApp = hide
         stateMachine?.applyHiddenByApp(hide)
         syncSolidWithForeground()
+        syncMusicPlaybackSourceMode()
         renderCabinTemperatureLabel()
     }
 
@@ -1218,7 +1231,9 @@ class DockOverlayService : Service() {
 
     private fun showSeatPopup(anchor: View? = null) {
         pauseAutoHide()
-        val pop = seatPopup ?: SeatPopup(this).also {
+        val pop = seatPopup ?: SeatPopup(this) { msg ->
+            showStatusMessage(msg)
+        }.also {
             it.onDismissed = { stateMachine?.onUserIdle() }
             seatPopup = it
         }
@@ -1229,6 +1244,17 @@ class DockOverlayService : Service() {
         if (stateMachine?.state == DockState.HIDDEN) {
             stateMachine?.requestTempShow(5000L)
         }
+    }
+
+    /** 复用 Dock 现有的温度/状态大字提示弹窗（StatusPopWindow） */
+    private fun showStatusMessage(text: String, durationMs: Long = 2000L) {
+        if (Prefs.safeLevel(this) >= 1) return
+        val pop = statusPop ?: StatusPopWindow(this).also { statusPop = it }
+        pop.popupX = 0
+        pop.popupY = if (Prefs.dockAtBottom(this))
+            (computeY(Prefs.dockHeightPx(this)) - dp(56) - Prefs.dockHeightPx(this) - Prefs.dockMarginPx(this)).coerceAtLeast(0)
+        else (Prefs.dockHeightPx(this) + dp(8))
+        pop.show(text, durationMs)
     }
 
     /** 长按「副驾温度」切换双温同步 → 弹「双温同步」状态弹窗（用户要求单项） */
@@ -1568,14 +1594,20 @@ class DockOverlayService : Service() {
                 } else {
                     CabinDynamicIsland.Style.OSN20
                 }
+                val islandSong = IslandSongPolicy.resolve(
+                    isMusicMode = mode == CabinDynamicIsland.Mode.MUSIC,
+                    sourcePackageName = mi.sourcePackageName,
+                    rawTitle = mi.rawTitle,
+                    rawArtist = mi.rawArtist
+                )
                 island.show(
                     tempReadout = CabinTemperatureLabel.readout(this),
                     mode = mode,
                     albumArt = if (mode == CabinDynamicIsland.Mode.MUSIC) mi.art else null,
                     nightMode = darkText || Prefs.isNightMode(this),
                     style = style,
-                    songTitle = if (mode == CabinDynamicIsland.Mode.MUSIC) mi.rawTitle else "",
-                    songArtist = if (mode == CabinDynamicIsland.Mode.MUSIC) mi.rawArtist else "",
+                    songTitle = islandSong.title,
+                    songArtist = islandSong.artist,
                     collapseImmediately = inPlaybackSource
                 )
             }
@@ -1697,8 +1729,40 @@ class DockOverlayService : Service() {
 
     // （v1.4.46：Dock 上方状态小字已全部移除——refreshLongPressLabel 连同触发点一并删除）
 
+    private fun syncMusicPlaybackSourceMode(mi: MediaBridge.MediaInfo = MediaBridge.info) {
+        val layout = root
+        var pairedHome: DockIconView? = null
+        var pairedMusic: DockMusicView? = null
+        var homeIndex = -1
+        var musicIndex = -1
+        if (layout != null) {
+            for (h in homeViews) {
+                val hi = layout.indexOfChild(h)
+                if (hi < 0) continue
+                val next = layout.getChildAt(hi + 1) as? DockMusicView ?: continue
+                pairedHome = h
+                pairedMusic = next
+                homeIndex = hi
+                musicIndex = hi + 1
+                break
+            }
+        }
+        val fused = MusicHomeFusionPolicy.shouldFuse(
+            enabled = Prefs.musicHomeFusionEnabled(this),
+            hasSession = mi.hasSession,
+            foregroundPackage = ForegroundTracker.currentPackage,
+            sourcePackage = mi.sourcePackageName,
+            homeIndex = homeIndex,
+            musicIndex = musicIndex
+        )
+        dockEntryFactory?.playbackSourceFused = fused
+        layout?.setMusicHomeFusion(pairedHome, pairedMusic, fused)
+        musicViews.forEach { it.setPlaybackSourceMode(fused && it === pairedMusic) }
+    }
+
     private fun bindMedia(mi: MediaBridge.MediaInfo) {
         renderCabinTemperatureLabel()
+        syncMusicPlaybackSourceMode(mi)
         if (musicViews.isEmpty()) return
         musicViews.forEach { m ->
             if (!mi.hasSession) m.renderEmpty()
@@ -1718,6 +1782,7 @@ class DockOverlayService : Service() {
                     ACTION_RELOAD, ACTION_ENTRIES_CHANGED -> reload()
                     ACTION_MUSIC_SEPARATORS_CHANGED ->
                         root?.showSeparators = Prefs.showSeparators(this@DockOverlayService)
+                    ACTION_MUSIC_HOME_FUSION_CHANGED -> main.post { syncMusicPlaybackSourceMode() }
                     ACTION_APPS_CHANGED -> main.post { applyKeepShownForForeground() }
                     Intent.ACTION_SCREEN_ON -> main.post {
                         runCatching { VehicleController.refresh(this@DockOverlayService) }
@@ -1734,6 +1799,7 @@ class DockOverlayService : Service() {
             addAction(ACTION_RELOAD)
             addAction(ACTION_ENTRIES_CHANGED)
             addAction(ACTION_MUSIC_SEPARATORS_CHANGED)
+            addAction(ACTION_MUSIC_HOME_FUSION_CHANGED)
             addAction(ACTION_APPS_CHANGED)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_TIME_TICK)

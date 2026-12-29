@@ -631,7 +631,8 @@ internal class SettingsPageLayout(private val activity: Activity) {
         val fade = activity.findViewById<View>(R.id.settingsFadeDurationRow)
         val auto = activity.findViewById<View>(R.id.settingsAutoFanRow)
         val islandKeep = activity.findViewById<View>(R.id.settingsIslandKeepInSourceRow)
-        listOf(manage, summary, manageApps, grid, popup, duration, fade, auto, islandKeep).forEach { take(it) }
+        val musicHomeFusion = activity.findViewById<View>(R.id.settingsMusicHomeFusionRow)
+        listOf(manage, summary, manageApps, grid, popup, duration, fade, auto, islandKeep, musicHomeFusion).forEach { take(it) }
         page.removeAllViews()
         page.background = null
         page.setPadding(0, 0, 0, 0)
@@ -710,6 +711,13 @@ internal class SettingsPageLayout(private val activity: Activity) {
         right.addView(islandCard, params(22))
         islandKeep.setPadding(0, dp(2), 0, dp(2))
         add(islandCard, islandKeep, 0)
+        islandCard.addView(View(activity).apply { setBackgroundColor(0x12FFFFFF) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(10)
+                bottomMargin = dp(10)
+            })
+        musicHomeFusion.setPadding(0, dp(2), 0, dp(2))
+        add(islandCard, musicHomeFusion, 0)
         columns.balance(left, right, feedback, autoCard, islandCard)
     }
 }

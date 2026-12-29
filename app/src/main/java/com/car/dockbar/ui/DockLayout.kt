@@ -11,6 +11,7 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import com.car.dockbar.R
 import kotlin.math.roundToInt
 
 /**
@@ -87,9 +88,20 @@ class DockLayout @JvmOverloads constructor(
     /** 手指按下 / 松开 Dock。true = 正在操作，自动隐藏倒计时要停。 */
     var onPressChanged: ((Boolean) -> Unit)? = null
 
+    /** 融合态下整片 [HOME..MUSIC] 区域的统一点击回调（立即返回系统桌面） */
+    var onFusedClick: (() -> Unit)? = null
+
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1f }
+    private val fusedPressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x38FFFFFF }
     private val rect = RectF()
+    private val fusedRect = RectF()
+
+    private var fusedHomeView: View? = null
+    private var fusedMusicView: DockMusicView? = null
+    private var musicHomeFused: Boolean = false
+    private var fusedPressed: Boolean = false
+    private var fusedActivePointerId: Int = MotionEvent.INVALID_POINTER_ID
 
     /** 当前生效的渐变着色器，null 表示纯色模式 */
     private var bgShader: Shader? = null
@@ -117,10 +129,103 @@ class DockLayout @JvmOverloads constructor(
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> onPressChanged?.invoke(true)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> onPressChanged?.invoke(false)
+            MotionEvent.ACTION_DOWN -> {
+                onPressChanged?.invoke(true)
+                if (musicHomeFused && isInFusedRegion(ev.x, ev.y)) {
+                    fusedActivePointerId = ev.getPointerId(0)
+                    fusedPressed = true
+                    invalidate()
+                    return true
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (fusedActivePointerId != MotionEvent.INVALID_POINTER_ID) {
+                    val idx = ev.findPointerIndex(fusedActivePointerId)
+                    if (idx < 0 || !isInFusedRegion(ev.getX(idx), ev.getY(idx))) {
+                        if (fusedPressed) {
+                            fusedPressed = false
+                            invalidate()
+                        }
+                    } else if (!fusedPressed) {
+                        fusedPressed = true
+                        invalidate()
+                    }
+                    return true
+                }
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                val upIdx = ev.actionIndex
+                if (ev.getPointerId(upIdx) == fusedActivePointerId) {
+                    val shouldClick = fusedPressed && isInFusedRegion(ev.getX(upIdx), ev.getY(upIdx))
+                    clearFusedTouch()
+                    if (shouldClick) onFusedClick?.invoke()
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                onPressChanged?.invoke(false)
+                if (fusedActivePointerId != MotionEvent.INVALID_POINTER_ID) {
+                    val idx = ev.findPointerIndex(fusedActivePointerId)
+                    val shouldClick = fusedPressed && idx >= 0 && isInFusedRegion(ev.getX(idx), ev.getY(idx))
+                    clearFusedTouch()
+                    if (shouldClick) onFusedClick?.invoke()
+                    return true
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                onPressChanged?.invoke(false)
+                if (fusedActivePointerId != MotionEvent.INVALID_POINTER_ID || fusedPressed) {
+                    clearFusedTouch()
+                    return true
+                }
+            }
         }
         return super.dispatchTouchEvent(ev)
+    }
+
+    private fun clearFusedTouch() {
+        fusedActivePointerId = MotionEvent.INVALID_POINTER_ID
+        if (fusedPressed) {
+            fusedPressed = false
+            invalidate()
+        }
+    }
+
+    private fun isInFusedRegion(x: Float, y: Float): Boolean {
+        val home = fusedHomeView ?: return false
+        val music = fusedMusicView ?: return false
+        return MusicHomeFusionPolicy.isPointInFusedRegion(x, y, home.left, music.right, height)
+    }
+
+    /** 切换 HOME + 音乐卡融合态：隐藏音乐卡左侧分割线，并让两块共享整片按压态 */
+    fun setMusicHomeFusion(homeView: View?, musicView: DockMusicView?, active: Boolean) {
+        val canFuse = active && homeView != null && musicView != null &&
+            indexOfChild(homeView) >= 0 && indexOfChild(musicView) == indexOfChild(homeView) + 1
+        if (!MusicHomeFusionPolicy.stateChanged(
+                currentFused = musicHomeFused,
+                currentHome = fusedHomeView,
+                currentMusic = fusedMusicView,
+                nextFused = canFuse,
+                candidateHome = homeView,
+                candidateMusic = musicView
+            )
+        ) return
+
+        fusedHomeView?.setBackgroundResource(R.drawable.bg_item_press)
+        fusedMusicView?.setBackgroundResource(R.drawable.bg_item_press)
+
+        musicHomeFused = canFuse
+        clearFusedTouch()
+        if (canFuse) {
+            fusedHomeView = homeView
+            fusedMusicView = musicView
+            homeView?.background = null
+            musicView?.background = null
+        } else {
+            fusedHomeView = null
+            fusedMusicView = null
+        }
+        invalidate()
     }
 
     fun addItem(entry: BuiltEntry) {
@@ -204,6 +309,7 @@ class DockLayout @JvmOverloads constructor(
      */
     fun applyPalette(light: Boolean) {
         separatorColor = if (light) 0x33000000 else 0x33FFFFFF
+        fusedPressPaint.color = if (light) 0x22000000 else 0x38FFFFFF
         applyPaletteDeep(this, light)
     }
 
@@ -342,7 +448,16 @@ class DockLayout @JvmOverloads constructor(
             if (cr > 0f) canvas.drawRoundRect(rect, cr, cr, bgPaint)
             else canvas.drawRect(rect, bgPaint)
         }
-        // ② 分隔线：只画音乐卡两侧，贴 Dock 边缘时也保留整根线。
+        // ①.5 融合区统一按压高亮（HOME + 音乐卡共享整片点击反馈）
+        if (musicHomeFused && fusedPressed) {
+            val home = fusedHomeView
+            val music = fusedMusicView
+            if (home != null && music != null && music.right > home.left) {
+                fusedRect.set(home.left.toFloat(), 0f, music.right.toFloat(), height.toFloat())
+                canvas.drawRoundRect(fusedRect, 8f, 8f, fusedPressPaint)
+            }
+        }
+        // ② 分隔线：只画音乐卡两侧，贴 Dock 边缘时也保留整根线；融合态下取消左侧分割线。
         if (!showSeparators || width < 2) return
         for (index in 0 until childCount) {
             val card = getChildAt(index)
@@ -353,7 +468,9 @@ class DockLayout @JvmOverloads constructor(
             val halfStroke = sepPaint.strokeWidth / 2f
             val leftEdge = card.left.toFloat().coerceAtLeast(halfStroke)
             val rightEdge = card.right.toFloat().coerceAtMost(width - halfStroke)
-            canvas.drawLine(leftEdge, inset, leftEdge, height - inset, sepPaint)
+            if (!(musicHomeFused && card === fusedMusicView)) {
+                canvas.drawLine(leftEdge, inset, leftEdge, height - inset, sepPaint)
+            }
             canvas.drawLine(rightEdge, inset, rightEdge, height - inset, sepPaint)
             break
         }

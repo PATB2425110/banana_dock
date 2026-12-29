@@ -1066,15 +1066,39 @@ object VehicleController {
     }
 
     /**
+     * 实时判断当前是否处于 P 档（供记忆座椅切换前置校验与弹窗实时灰显使用）。
+     * 单次读取走 ISensor.getSensorEvent(GEAR)，耗时约 1ms；读不到档位时默认返回 false 安全拦截。
+     * 主线程上不做同步 SensorBridge.init，避免阻塞 UI 线程。
+     */
+    fun readIsParkGear(ctx: Context): Boolean {
+        val simulate = Prefs.simulate(ctx)
+        if (simulate) return SeatMemoryGearPolicy.canAdjust(null, simulate = true)
+        if (!SensorBridge.isReady && VehicleBridge.isReady && Looper.myLooper() != Looper.getMainLooper()) {
+            SensorBridge.init(ctx)
+        }
+        val rawGear = SensorBridge.readEvent(SensorBridge.GEAR)
+        return SeatMemoryGearPolicy.canAdjust(rawGear, simulate = false)
+    }
+
+    /**
      * ★ v1.4.36：座椅记忆 —— 应用第 [pos] 个记忆位（1..3）。
      * 信号：SETTING_FUNC_SEAT_POSITION_SET = 0x2d400200（写位置号）。
-     * ⚠ 车机未实测，写无效时看日志（HVAC_WRITE 行）定位编码问题。
+     * 前置条件：实车模式下仅处于 P 档时允许下发，非 P 档直接拦截返回 false。
      */
-    fun applySeatMemory(ctx: Context, pos: Int) {
-        if (pos !in 1..3) return
+    fun applySeatMemory(ctx: Context, pos: Int): Boolean {
+        if (pos !in 1..3) return false
         if (Prefs.simulate(ctx)) {
             Logx.d("座椅记忆：模拟模式，应用位置 $pos（仅日志）")
-            return
+            return true
+        }
+        if (!SensorBridge.isReady && VehicleBridge.isReady && Looper.myLooper() != Looper.getMainLooper()) {
+            SensorBridge.init(ctx)
+        }
+        val rawGear = SensorBridge.readEvent(SensorBridge.GEAR)
+        if (!SeatMemoryGearPolicy.canAdjust(rawGear, simulate = false)) {
+            val gearHex = rawGear?.let { "0x" + it.toString(16) } ?: "null"
+            Logx.w("座椅记忆：当前非 P 档（gear=$gearHex），拦截切换到记忆位 $pos")
+            return false
         }
         // ★★ v1.4.89：**直接写位置号 pos（1/2/3）**。
         //   之前这里调的是 `writeSwitch(..., pos > 0, ...)`，而 writeSwitch 内部
@@ -1101,6 +1125,7 @@ object VehicleController {
         //   所以把我们自己刚调用的这个位置记到本地，弹窗下次打开就知道该高亮哪个。
         Prefs.setSeatMemoryIndex(ctx, pos)
         scheduleRefresh(ctx)   // ★ v3.4：合并刷新（连点只跑最后一次）
+        return true
     }
 
     /**

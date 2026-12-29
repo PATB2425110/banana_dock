@@ -22,7 +22,7 @@ import com.car.dockbar.vehicle.VehicleController
  * 生成出来的 Dock 条目 View 附带"数据绑定类型"，
  * 服务据此在车辆信号/媒体信息变化时刷新对应控件。
  */
-enum class BindKind { NONE, TEMP_DRIVER, TEMP_PASSENGER, FAN, FAN_ICON, MUSIC, LYRIC, RECIRC, VENT, SEAT_HEAT, SEAT, AIR, DEFROST_FRONT, DEFROST_REAR, STEERING_HEAT, VOLUME }
+enum class BindKind { NONE, HOME, TEMP_DRIVER, TEMP_PASSENGER, FAN, FAN_ICON, MUSIC, LYRIC, RECIRC, VENT, SEAT_HEAT, SEAT, AIR, DEFROST_FRONT, DEFROST_REAR, STEERING_HEAT, VOLUME }
 
 data class BuiltEntry(
     val view: View,
@@ -79,6 +79,9 @@ class DockEntryViewFactory(
     private val iconPx = (65 * iconScale).toInt().coerceAtLeast(12)
     private val bigPx = iconPx
     private val barHeightPx = Prefs.dockHeightPx(ctx)
+
+    /** true = 当前处于音乐播放源融合态，HOME 与音乐卡点击均立即返回系统桌面 */
+    var playbackSourceFused: Boolean = false
 
     companion object {
         const val HOME_TOUCH_WIDTH_PX = 150
@@ -172,7 +175,7 @@ class DockEntryViewFactory(
             //   （只缩 D01 这一个图标，其他内置图标尺寸不动）。
             Builtin.HOME -> BuiltEntry(
                 icon(R.drawable.ic_home_circle, (iconPx * 0.8f).toInt()) { onHomeClick() },
-                sp, sep, BindKind.NONE,
+                sp, sep, BindKind.HOME,
                 lockedWidthPx = HOME_TOUCH_WIDTH_PX,
                 lockedHeightPx = HOME_TOUCH_HEIGHT_PX
             )
@@ -436,6 +439,11 @@ class DockEntryViewFactory(
                 val m = DockMusicView(ctx, barHeightPx, textScale, Prefs.iconScale(ctx))
                 m.setOnClickListener {
                     onInteraction()
+                    if (playbackSourceFused) {
+                        Logx.d("音乐卡融合态单击 → 立即返回桌面")
+                        IntentLauncher.goHome(ctx)
+                        return@setOnClickListener
+                    }
                     val opened = MediaBridge.openPlayer(ctx)
                     if (!opened) {
                         IntentLauncher.launch(
@@ -459,6 +467,7 @@ class DockEntryViewFactory(
                 //   LyricOverlayService.alive 判定）。返回 true 消费事件，不再触发单击的
                 //   「打开播放器」。播放键自己的长按（下一曲）是子 view 独立处理，互不影响。
                 m.setOnLongClickListener {
+                    if (playbackSourceFused) return@setOnLongClickListener false
                     onInteraction()
                     val on = LyricWindows.toggle(ctx)
                     Logx.d(if (on) "音乐卡长按：歌词悬浮窗已开启" else "音乐卡长按：歌词悬浮窗已关闭")
@@ -623,6 +632,13 @@ class DockEntryViewFactory(
      * （日志实证前台出现过 `com.geely.recents`），用户可在设置里改包名。
      */
     private fun onHomeClick() {
+        if (playbackSourceFused) {
+            lastHomeTapAt = 0L
+            uiHandler.removeCallbacks(homeSingleTap)
+            Logx.d("D01 融合态单击 → 立即返回桌面")
+            IntentLauncher.goHome(ctx)
+            return
+        }
         val now = SystemClock.elapsedRealtime()
         if (lastHomeTapAt != 0L && now - lastHomeTapAt < HOME_DOUBLE_TAP_MS) {
             lastHomeTapAt = 0L

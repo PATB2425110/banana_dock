@@ -3,12 +3,16 @@ package com.car.dockbar.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -398,10 +402,19 @@ class DockValueView @JvmOverloads constructor(
     private val tvMain = TextView(context)
     private val tvSub = TextView(context)
     private val tvUnit = TextView(context)
+    private val degreePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+        typeface = AppFont.bold(context)
+        textSize = unitPx
+    }
+    private val mainTextBounds = Rect()
+    private val subTextBounds = Rect()
+    private val degreeTextBounds = Rect()
 
     /** 上次渲染的灰显 / 强调色状态，换色时按它重刷颜色 */
     private var lastMuted = false
     private var lastUnitAccent = false
+    /** true = 数值温度模式（22.5° / 22°），在 dispatchDraw 按十字四分规则叠加绘制 ° */
+    private var drawDegreeOverlay = false
 
     init {
         orientation = HORIZONTAL
@@ -410,6 +423,8 @@ class DockValueView @JvmOverloads constructor(
         setBackgroundResource(R.drawable.bg_item_press)
         isClickable = true
         isFocusable = false
+        clipChildren = false
+        clipToPadding = false
 
         listOf(tvMain to mainPx, tvSub to subPx, tvUnit to unitPx).forEach { (tv, size) ->
             tv.includeFontPadding = false
@@ -420,7 +435,7 @@ class DockValueView @JvmOverloads constructor(
             addView(tv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         }
 
-        // 副值下沉成下标，单位符号略微上浮
+        // 副值下沉成下标，单位符号略微上浮（非温度模式如风速使用）
         tvSub.setPadding(0, (mainPx * 0.30f).toInt(), 0, 0)
         tvUnit.setPadding(1, (mainPx * 0.06f).toInt(), 0, 0)
         tvUnit.alpha = 0.85f
@@ -431,49 +446,83 @@ class DockValueView @JvmOverloads constructor(
     fun render(main: String, sub: String?, unit: String?, unitAccent: Boolean = false, muted: Boolean = false) {
         lastMuted = muted
         lastUnitAccent = unitAccent
+        val isTempDegree = TempDegreePlacement.isNumericTemperature(main, sub, unit)
+        drawDegreeOverlay = isTempDegree
         tvMain.text = main
-        setPart(tvSub, sub)
-        setPart(tvUnit, unit)
-        val mutedColor = if (muted) DockIconView.offColor else DockIconView.fgColor
-        tvSub.setTextColor(mutedColor)
-        tvSub.alpha = if (muted) 0.45f else 1f
-        tvUnit.setTextColor(
-            when {
-                muted -> DockIconView.offColor
-                unitAccent -> DockIconView.accentColor
-                else -> DockIconView.fgColor
+        if (isTempDegree) {
+            if (sub.isNullOrEmpty()) {
+                // 整数温度隐藏小数文本但保留 ".5" 占位，让 ° 保持在有小数点时的同一 1/4 坐标
+                tvSub.text = TempDegreePlacement.SUB_PLACEHOLDER
+                tvSub.visibility = View.INVISIBLE
+            } else {
+                tvSub.text = sub
+                tvSub.visibility = View.VISIBLE
             }
-        )
-        tvUnit.alpha = when {
-            muted -> 0.45f
-            unitAccent -> 1f
-            else -> 0.85f
+            tvUnit.visibility = View.GONE
+        } else {
+            setPart(tvSub, sub)
+            setPart(tvUnit, unit)
         }
-        // 关闭状态整体灰显，包括温度的小数和单位。
-        tvMain.alpha = if (muted) 0.45f else 1f
-        tvMain.setTextColor(mutedColor)
+        applyTextColors()
+        invalidate()
     }
 
     /** 反色切换后按当前内容重刷文字颜色，不改内容 */
     fun refreshColors() {
+        applyTextColors()
+        invalidate()
+    }
+
+    private fun applyTextColors() {
         val mutedColor = if (lastMuted) DockIconView.offColor else DockIconView.fgColor
         val mutedAlpha = if (lastMuted) 0.45f else 1f
         tvMain.setTextColor(mutedColor)
         tvMain.alpha = mutedAlpha
         tvSub.setTextColor(mutedColor)
         tvSub.alpha = mutedAlpha
-        tvUnit.setTextColor(
-            when {
-                lastMuted -> DockIconView.offColor
-                lastUnitAccent -> DockIconView.accentColor
-                else -> DockIconView.fgColor
-            }
-        )
-        tvUnit.alpha = when {
+        val unitColor = when {
+            lastMuted -> DockIconView.offColor
+            lastUnitAccent -> DockIconView.accentColor
+            else -> DockIconView.fgColor
+        }
+        val unitAlpha = when {
             lastMuted -> 0.45f
             lastUnitAccent -> 1f
             else -> 0.85f
         }
+        tvUnit.setTextColor(unitColor)
+        tvUnit.alpha = unitAlpha
+        degreePaint.color = unitColor
+        degreePaint.alpha = (Color.alpha(unitColor) * unitAlpha).roundToInt().coerceIn(0, 255)
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (!drawDegreeOverlay) return
+        val mainStr = tvMain.text?.toString().orEmpty()
+        if (mainStr.isEmpty() || tvMain.width <= 0 || tvSub.width <= 0) return
+
+        val mainBaseline = tvMain.baseline
+        if (mainBaseline < 0) return
+        tvMain.paint.getTextBounds(mainStr, 0, mainStr.length, mainTextBounds)
+        val mainInkTopY = tvMain.top + mainBaseline + mainTextBounds.top.toFloat()
+
+        val subStr = tvSub.text?.toString().orEmpty().ifEmpty { TempDegreePlacement.SUB_PLACEHOLDER }
+        tvSub.paint.getTextBounds(subStr, 0, subStr.length, subTextBounds)
+        val subLineLeft = tvSub.layout?.getLineLeft(0)
+            ?: ((tvSub.width - tvSub.paddingLeft - tvSub.paddingRight - tvSub.paint.measureText(subStr)) * 0.5f)
+        val subInkRightX = tvSub.left + tvSub.paddingLeft + subLineLeft + subTextBounds.right.toFloat()
+
+        degreePaint.getTextBounds(TempDegreePlacement.DEGREE_SYMBOL, 0, 1, degreeTextBounds)
+        val origin = TempDegreePlacement.computeOrigin(
+            mainInkTopY = mainInkTopY,
+            subInkRightX = subInkRightX,
+            degBoundsLeft = degreeTextBounds.left.toFloat(),
+            degBoundsTop = degreeTextBounds.top.toFloat(),
+            degBoundsRight = degreeTextBounds.right.toFloat(),
+            degBoundsBottom = degreeTextBounds.bottom.toFloat()
+        )
+        canvas.drawText(TempDegreePlacement.DEGREE_SYMBOL, origin.drawX, origin.drawBaselineY, degreePaint)
     }
 
     private fun setPart(tv: TextView, text: String?) {
@@ -485,9 +534,11 @@ class DockValueView @JvmOverloads constructor(
     }
 
     fun renderEmpty() {
+        drawDegreeOverlay = false
         tvMain.text = "--"
         tvSub.visibility = View.GONE
         tvUnit.visibility = View.GONE
+        invalidate()
     }
 
     /** 温度：22.5°；达到极值显示 HI/LO；空调关闭时保留温度并整体灰显 */
@@ -550,7 +601,7 @@ class DockMusicView @JvmOverloads constructor(
     private val iconScale: Float = 1f
 ) : LinearLayout(context) {
 
-    val album = ImageView(context)
+    val album: ImageView = RoundedAlbumImageView(context, ALBUM_CORNER_RADIUS_PX)
     val noteOverlay = ImageView(context)
     val tvTitle = TextView(context)
     val tvArtist = TextView(context)
@@ -566,13 +617,17 @@ class DockMusicView @JvmOverloads constructor(
     }
     private var badgePackageName: String? = null
     private var isEmptyState = false
+    private var playbackSourceMode = false
 
     /** 封面容器：背景随渲染状态切换 —— 有封面垫原紫粉渐变，无封面（音符态）透明 */
     private lateinit var albumFrame: FrameLayout
+    private lateinit var textCol: LinearLayout
+    val tvReturnHome = TextView(context)
 
     /** ★ v3.13.11：当前生效的字号缓存（避免每次 onMeasure 都 setTextSize 触发 requestLayout 死循环） */
     private var curTitlePx = -1f
     private var curArtistPx = -1f
+    private var curReturnHomePx = -1f
     // ★ v3.13.2：用户反馈「放大后还是很小」→ 定位到根因不是按钮容器，
     //   而是 ic_pause / ic_play 矢量图自带大片空白边距（56×56 viewport 里
     //   图形只占 35% 宽），FIT_CENTER 按整个 viewport 缩放 → 放大倍数被空白吃掉。
@@ -627,12 +682,19 @@ class DockMusicView @JvmOverloads constructor(
                 bottomMargin = badgeInset
             }
         )
-        addView(albumFrame, LayoutParams(albumSize, albumSize).apply {
-            marginEnd = (9 * iconScale).toInt()
-        })
+
+        // 融合态「回到桌面」文字（显示在原左侧分割线的右侧）
+        tvReturnHome.includeFontPadding = false
+        tvReturnHome.setTextSize(TypedValue.COMPLEX_UNIT_PX, RETURN_HOME_MIN_PX * textScale)
+        tvReturnHome.setTextColor(DockIconView.fgColor)
+        tvReturnHome.typeface = AppFont.bold(context)
+        tvReturnHome.maxLines = 1
+        tvReturnHome.gravity = Gravity.CENTER_VERTICAL
+        tvReturnHome.text = MusicHomeFusionPolicy.RETURN_HOME_TEXT
+        tvReturnHome.visibility = View.GONE
 
         // 文字列
-        val textCol = LinearLayout(context)
+        textCol = LinearLayout(context)
         textCol.orientation = VERTICAL
         textCol.gravity = Gravity.CENTER_VERTICAL
 
@@ -658,19 +720,68 @@ class DockMusicView @JvmOverloads constructor(
                 topMargin = (2 * textScale).toInt()
             }
         )
-        addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
-        // 播放/暂停
-        // ★ v3.13.3：用户反馈「按钮宽度太窄，容易点到旁边的音乐卡片」
-        //   → 把**点击热区**加宽到「半个 Dock 槽位」。
-        //   音乐卡占 3 槽，所以半个槽 = 卡片宽度的 1/6（默认 1920/20 槽时约 48px）。
-        //   这里 width 先置 0，实际宽度在 onMeasure/onLayout 里按卡片宽度动态算，
-        //   这样改 Dock 总宽或音乐卡 span 都不用改代码。
-        addView(btnPlay, LayoutParams(0, LayoutParams.MATCH_PARENT).apply {
-            marginStart = (6 * iconScale).toInt()
-        })
-
+        rebuildChildrenForMode()
         renderEmpty()
+    }
+
+    /** 切换常规态 / 音乐播放源融合镜像态（仅位置镜像，封面图与角标像素保持正向不翻转） */
+    fun setPlaybackSourceMode(active: Boolean) {
+        if (playbackSourceMode == active) return
+        playbackSourceMode = active
+        rebuildChildrenForMode()
+        requestLayout()
+        invalidate()
+    }
+
+    private fun rebuildChildrenForMode() {
+        removeAllViews()
+        val rightPadding = if (playbackSourceMode) {
+            SIDE_GAP_PX
+        } else {
+            (10 * textScale).toInt().coerceIn(0, SIDE_GAP_PX)
+        }
+        setPadding(SIDE_GAP_PX, 0, rightPadding, 0)
+
+        val artTextGap = (9 * iconScale).toInt()
+        for (slot in MusicHomeFusionPolicy.musicSlots(playbackSourceMode)) {
+            when (slot) {
+                MusicHomeFusionPolicy.MusicSlot.RETURN_HOME_LABEL -> {
+                    tvReturnHome.visibility = View.VISIBLE
+                    addView(tvReturnHome, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                        marginEnd = (12 * textScale).toInt()
+                    })
+                }
+                MusicHomeFusionPolicy.MusicSlot.ALBUM -> {
+                    addView(albumFrame, LayoutParams(albumSize, albumSize).apply {
+                        marginEnd = if (playbackSourceMode) 0 else artTextGap
+                    })
+                }
+                MusicHomeFusionPolicy.MusicSlot.TEXT_LEFT -> {
+                    tvTitle.gravity = if (isEmptyState) Gravity.CENTER else Gravity.START
+                    tvArtist.gravity = Gravity.START
+                    addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                }
+                MusicHomeFusionPolicy.MusicSlot.TEXT_RIGHT -> {
+                    tvTitle.gravity = Gravity.END
+                    tvArtist.gravity = Gravity.END
+                    addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = artTextGap
+                    })
+                }
+                MusicHomeFusionPolicy.MusicSlot.PLAY_BUTTON -> {
+                    btnPlay.visibility = if (isEmptyState) View.INVISIBLE else View.VISIBLE
+                    addView(btnPlay, LayoutParams(0, LayoutParams.MATCH_PARENT).apply {
+                        marginStart = (6 * iconScale).toInt()
+                    })
+                }
+            }
+        }
+        if (playbackSourceMode) {
+            btnPlay.visibility = View.GONE
+        } else {
+            tvReturnHome.visibility = View.GONE
+        }
     }
 
     /**
@@ -683,14 +794,16 @@ class DockMusicView @JvmOverloads constructor(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val cardW = MeasureSpec.getSize(widthMeasureSpec)
         val cardH = MeasureSpec.getSize(heightMeasureSpec)
-        val iconPx = lerp(cardW, PLAY_ICON_MIN_PX, PLAY_ICON_MAX_PX)
-            .coerceAtMost((cardH - 12).coerceAtLeast(20))
-        btnPlay.setIconSizePx(iconPx)
-        val hotW = lerp(cardW, PLAY_HOT_MIN_PX, PLAY_HOT_MAX_PX)
-            .coerceAtLeast(iconPx + 12)
-        // 先把宽度写进 LayoutParams 再交给 LinearLayout 测量，
-        // 这样布局/边距都由 LinearLayout 正常处理（保留 marginStart）。
-        btnPlay.layoutParams = btnPlay.layoutParams.apply { width = hotW }
+        if (!playbackSourceMode) {
+            val iconPx = lerp(cardW, PLAY_ICON_MIN_PX, PLAY_ICON_MAX_PX)
+                .coerceAtMost((cardH - 12).coerceAtLeast(20))
+            btnPlay.setIconSizePx(iconPx)
+            val hotW = lerp(cardW, PLAY_HOT_MIN_PX, PLAY_HOT_MAX_PX)
+                .coerceAtLeast(iconPx + 12)
+            // 先把宽度写进 LayoutParams 再交给 LinearLayout 测量，
+            // 这样布局/边距都由 LinearLayout 正常处理（保留 marginStart）。
+            btnPlay.layoutParams = btnPlay.layoutParams.apply { width = hotW }
+        }
         // ★ v3.13.11：歌名 / 歌手字号随音乐卡宽度自动增加（用户指定）
         //   歌名 295px→14px、500px→20px；歌手 295px→11px、500px→14px（线性）
         //   ※ setTextSize 每次调用都会 requestLayout，必须「值变了才设」，
@@ -704,6 +817,11 @@ class DockMusicView @JvmOverloads constructor(
         if (curArtistPx != artistPx) {
             curArtistPx = artistPx
             tvArtist.setTextSize(TypedValue.COMPLEX_UNIT_PX, artistPx)
+        }
+        val returnHomePx = lerp(cardW, RETURN_HOME_MIN_PX, RETURN_HOME_MAX_PX) * textScale
+        if (curReturnHomePx != returnHomePx) {
+            curReturnHomePx = returnHomePx
+            tvReturnHome.setTextSize(TypedValue.COMPLEX_UNIT_PX, returnHomePx)
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
@@ -724,10 +842,10 @@ class DockMusicView @JvmOverloads constructor(
         albumFrame.background = null
         updateSourceBadge(null)
         tvTitle.text = "暂无播放"
-        tvTitle.gravity = Gravity.CENTER
+        tvTitle.gravity = if (playbackSourceMode) Gravity.END else Gravity.CENTER
         tvArtist.text = ""
         tvArtist.visibility = View.GONE
-        btnPlay.visibility = View.INVISIBLE
+        btnPlay.visibility = if (playbackSourceMode) View.GONE else View.INVISIBLE
         if (changed) requestLayout()
     }
 
@@ -744,9 +862,43 @@ class DockMusicView @JvmOverloads constructor(
         sourceBadge.visibility = if (icon != null) View.VISIBLE else View.GONE
     }
 
+    private class RoundedAlbumImageView(
+        context: Context,
+        private val cornerRadiusPx: Float
+    ) : ImageView(context) {
+        private val clipPath = Path()
+        private val clipRect = RectF()
+
+        init {
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    val r = cornerRadiusPx.coerceAtMost(minOf(view.width, view.height) / 2f)
+                    outline.setRoundRect(0, 0, view.width, view.height, r)
+                }
+            }
+            clipToOutline = true
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            clipRect.set(0f, 0f, w.toFloat(), h.toFloat())
+            val r = cornerRadiusPx.coerceAtMost(minOf(w, h) / 2f)
+            clipPath.reset()
+            clipPath.addRoundRect(clipRect, r, r, Path.Direction.CW)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val save = canvas.save()
+            canvas.clipPath(clipPath)
+            super.onDraw(canvas)
+            canvas.restoreToCount(save)
+        }
+    }
+
     companion object {
         private const val SIDE_GAP_PX = 15
         private const val SOURCE_BADGE_SIZE_PX = 30
+        const val ALBUM_CORNER_RADIUS_PX = 18f
 
         /** ★ v3.13.9：播放键自适应规格（px），用户指定 ——
          *  卡宽 295 → 图标 32 / 热区 70；卡宽 500 → 图标 40 / 热区 100，中间线性
@@ -763,12 +915,15 @@ class DockMusicView @JvmOverloads constructor(
         const val TITLE_MAX_PX = 20
         const val ARTIST_MIN_PX = 11
         const val ARTIST_MAX_PX = 14
+        const val RETURN_HOME_MIN_PX = 16
+        const val RETURN_HOME_MAX_PX = 22
     }
 
     /** 反色切换后重刷歌名 / 歌手 / 音符占位 / 播放键颜色，不改内容 */
     fun refreshColors() {
         tvTitle.setTextColor(DockIconView.fgColor)
         tvArtist.setTextColor(DockIconView.fgColorDim)
+        tvReturnHome.setTextColor(DockIconView.fgColor)
         noteOverlay.setColorFilter(DockIconView.fgColor)
         btnPlay.refreshTint()
     }
@@ -800,11 +955,12 @@ class DockMusicView @JvmOverloads constructor(
         val changed = isEmptyState
         isEmptyState = false
         updateSourceBadge(sourcePackageName)
-        tvTitle.gravity = Gravity.START
+        tvTitle.gravity = if (playbackSourceMode) Gravity.END else Gravity.START
+        tvArtist.gravity = if (playbackSourceMode) Gravity.END else Gravity.START
         tvTitle.text = title.ifBlank { "未知曲目" }
         tvArtist.visibility = View.VISIBLE
         tvArtist.text = artist.ifBlank { "—" }
-        btnPlay.visibility = View.VISIBLE
+        btnPlay.visibility = if (playbackSourceMode) View.GONE else View.VISIBLE
         btnPlay.setIcon(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
         if (changed) requestLayout()
     }

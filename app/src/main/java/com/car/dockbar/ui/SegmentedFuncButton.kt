@@ -93,14 +93,26 @@ internal class SegmentedFuncButton(
         bars = list
     }
 
-    fun render(text: String, activeIndex: Int, isActive: Boolean) {
+    fun render(text: String, activeIndex: Int, isActive: Boolean, dimmed: Boolean = false) {
         if (label.text.toString() != text) label.text = text
-        label.setTextColor(if (isActive) DockIconView.accentColor else DockIconView.popupFg)
-        label.alpha = if (isActive) 1f else 0.85f
+        root.alpha = if (dimmed) 0.45f else 1f
+        if (dimmed) {
+            label.setTextColor(DockIconView.popupOff)
+            label.alpha = 1f
+        } else {
+            label.setTextColor(if (isActive) DockIconView.accentColor else DockIconView.popupFg)
+            label.alpha = if (isActive) 1f else 0.85f
+        }
         if (bars.isEmpty()) return
 
         val dimColor = (DockIconView.popupFg and 0x00FFFFFF) or 0x38000000
         val offActiveColor = (DockIconView.popupFg and 0x00FFFFFF) or 0x73000000
+        if (dimmed) {
+            for (bar in bars) {
+                (bar.background as? GradientDrawable)?.setColor(dimColor)
+            }
+            return
+        }
         if (segmentCount == 1) {
             val gd = bars[0].background as? GradientDrawable ?: return
             gd.setColor(if (isActive) DockIconView.accentColor else dimColor)

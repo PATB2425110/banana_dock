@@ -8,6 +8,7 @@ package com.car.dockbar.ui
 import android.content.Context
 import android.graphics.Typeface
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
@@ -17,6 +18,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.car.dockbar.R
 import com.car.dockbar.util.Logx
+import com.car.dockbar.vehicle.SeatMemoryGearPolicy
 import com.car.dockbar.vehicle.VehicleController
 
 /**
@@ -31,9 +33,13 @@ import com.car.dockbar.vehicle.VehicleController
  *  bg_card 圆角卡、贴着触发图标、点弹窗外面关闭、无 × 按钮、8 秒自动消失。
  * 激活（档位 > 0 / 被选中）= 字体变蓝（[DockIconView.accentColor]）。
  */
-class SeatPopup(private val ctx: Context) {
+class SeatPopup(
+    private val ctx: Context,
+    private val onShowStatusMessage: ((String) -> Unit)? = null
+) {
 
     private var wm: WindowManager? = null
+    @Volatile
     private var content: LinearLayout? = null
     private var params: WindowManager.LayoutParams? = null
 
@@ -44,6 +50,14 @@ class SeatPopup(private val ctx: Context) {
     private val seatButtons = mutableListOf<SegmentedFuncButton>()
     /** 当前座椅记忆位置（1/2/3），读不到为 null —— 由 SEAT_NUM 0x2d410f00 主动读取 */
     private var currentSeat: Int? = null
+    /** 当前是否处于 P 档（打开瞬间首读 + 弹窗存活期每 250ms 后台实时刷新） */
+    @Volatile
+    private var inParkGear: Boolean = false
+    private val pollGate = SeatMemoryGearPolicy.PollGate()
+    private var gearPollThread: HandlerThread? = null
+    @Volatile
+    private var gearPollHandler: Handler? = null
+    private var seatRereadRunnable: Runnable? = null
 
     private var btnVentDriver: SegmentedFuncButton? = null
     /** 原「副驾通风」位 —— 2026-11-28 按用户要求改为一键关闭通风/加热 */
@@ -117,13 +131,26 @@ class SeatPopup(private val ctx: Context) {
             // ── [P19] 记忆位按钮 ×3（2026-11-28：文案「座椅N」→「记忆N」，底部 1 段条指示当前记忆）──
             lateinit var seg: SegmentedFuncButton
             seg = segBtn("记忆${i + 1}", 1, minW = dp(64)) {
-                VehicleController.applySeatMemory(ctx, i + 1)
+                val applied = VehicleController.applySeatMemory(ctx, i + 1)
+                if (!applied) {
+                    inParkGear = false
+                    render(VehicleController.state)
+                    Logx.d("座椅弹窗：非 P 档，拦截记忆${i + 1}切换")
+                    onShowStatusMessage?.invoke(SeatMemoryGearPolicy.PARK_ONLY_HINT)
+                    resetTimer()
+                    return@segBtn
+                }
+                inParkGear = true
                 // 视觉反馈：点击后短暂高亮；1.5 秒后重新按「当前实际位置」渲染
-                seg.render("记忆${i + 1}", 0, true)
-                main.postDelayed({
+                seg.render("记忆${i + 1}", 0, true, dimmed = false)
+                seatRereadRunnable?.let { main.removeCallbacks(it) }
+                val reread = Runnable {
+                    if (content == null) return@Runnable
                     currentSeat = VehicleController.readSeatMemoryIndex(ctx)
                     render(VehicleController.state)
-                }, 1500L)
+                }
+                seatRereadRunnable = reread
+                main.postDelayed(reread, 1500L)
                 resetTimer()
             }
             seatButtons.add(seg)
@@ -212,11 +239,49 @@ class SeatPopup(private val ctx: Context) {
         card.animate().alpha(1f).setDuration(180L).start()
 
         VehicleController.addListener(listener)
-        // ★ 打开时先读一次当前座椅记忆位置，让对应按钮保持高亮
+        // ★ 打开时先读一次当前座椅记忆位置与实时档位，首帧立即正确亮起或灰显
         currentSeat = VehicleController.readSeatMemoryIndex(ctx)
+        inParkGear = VehicleController.readIsParkGear(ctx)
         render(VehicleController.state)
+        startGearPolling()
         resetTimer()
-        Logx.d("座椅弹窗：显示（当前记忆位=$currentSeat；座椅选择 + 主副驾通风/加热档位）")
+        Logx.d("座椅弹窗：显示（当前记忆位=$currentSeat P档=$inParkGear；座椅选择 + 主副驾通风/加热档位）")
+    }
+
+    private fun startGearPolling() {
+        stopGearPolling()
+        val sessionToken = pollGate.startNewSession()
+        val thread = HandlerThread("seat-gear-poll").apply { start() }
+        val handler = Handler(thread.looper)
+        gearPollThread = thread
+        gearPollHandler = handler
+        val sessionTask = object : Runnable {
+            override fun run() {
+                if (!pollGate.isActive(sessionToken)) return
+                val nextPark = runCatching { VehicleController.readIsParkGear(ctx) }.getOrDefault(false)
+                if (!pollGate.isActive(sessionToken)) return
+                if (nextPark != inParkGear) {
+                    inParkGear = nextPark
+                    main.post {
+                        if (pollGate.isActive(sessionToken) && content != null) {
+                            render(VehicleController.state)
+                        }
+                    }
+                }
+                if (pollGate.isActive(sessionToken)) {
+                    handler.postDelayed(this, SeatMemoryGearPolicy.POPUP_POLL_INTERVAL_MS)
+                }
+            }
+        }
+        handler.postDelayed(sessionTask, SeatMemoryGearPolicy.POPUP_POLL_INTERVAL_MS)
+    }
+
+    private fun stopGearPolling() {
+        pollGate.stop()
+        gearPollHandler?.removeCallbacksAndMessages(null)
+        gearPollHandler = null
+        gearPollThread?.quitSafely()
+        gearPollThread = null
     }
 
     private fun segBtn(
@@ -246,10 +311,11 @@ class SeatPopup(private val ctx: Context) {
     )
 
     private fun render(st: VehicleController.State) {
-        // ★ 座椅记忆按钮：读出当前位置就高亮它及底部指示条；读不到才全部普通色
+        // ★ 座椅记忆按钮：仅 P 档正常显示并高亮当前位；非 P 档全部变灰
         val cur = currentSeat
+        val allowMemory = inParkGear
         seatButtons.forEachIndexed { i, btn ->
-            btn.render("记忆${i + 1}", 0, cur != null && cur == i + 1)
+            btn.render("记忆${i + 1}", 0, allowMemory && cur != null && cur == i + 1, dimmed = !allowMemory)
         }
 
         btnVentDriver?.render(
@@ -272,6 +338,9 @@ class SeatPopup(private val ctx: Context) {
 
     fun hide() {
         main.removeCallbacks(dismissRunnable)
+        seatRereadRunnable?.let { main.removeCallbacks(it) }
+        seatRereadRunnable = null
+        stopGearPolling()
         val box = content ?: return
         // ★ 立即置空：快速连点时 isShowing 能马上反映「已关」
         content = null
@@ -286,6 +355,9 @@ class SeatPopup(private val ctx: Context) {
 
     fun destroy() {
         main.removeCallbacks(dismissRunnable)
+        seatRereadRunnable?.let { main.removeCallbacks(it) }
+        seatRereadRunnable = null
+        stopGearPolling()
         val box = content
         content = null
         params = null

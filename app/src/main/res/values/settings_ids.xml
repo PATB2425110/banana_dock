@@ -24,4 +24,5 @@
     <item name="settingsFadeDurationRow" type="id" />
     <item name="settingsAutoFanRow" type="id" />
     <item name="settingsIslandKeepInSourceRow" type="id" />
+    <item name="settingsMusicHomeFusionRow" type="id" />
 </resources>
