@@ -643,7 +643,7 @@ class MainActivity : AppCompatActivity() {
         root.getChildAt(root.childCount - 1).id = R.id.settingsIslandKeepInSourceRow
 
         addSwitchRow(
-            root, "播放源app内音乐卡融合回到桌面",
+            root, "使用最爱的大型回到桌面",
             Prefs.musicHomeFusionEnabled(this),
             reloadDock = false
         ) {

@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -21,6 +22,7 @@ import androidx.annotation.DrawableRes
 import androidx.core.graphics.PathParser
 import com.car.dockbar.R
 import com.car.dockbar.util.Prefs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** 通用图标按钮：一个居中的 ImageView，带点击水波纹和激活态着色 */
@@ -319,7 +321,7 @@ class FanDockButton(
         }
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = if (outlineStyle) 2.0f else 4.2f
+            strokeWidth = 4.2f
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
@@ -603,7 +605,8 @@ class DockMusicView @JvmOverloads constructor(
 
     val album: ImageView = RoundedAlbumImageView(context, ALBUM_CORNER_RADIUS_PX)
     val noteOverlay = ImageView(context)
-    val tvTitle = TextView(context)
+    private val titleView = PingPongTitleView(context)
+    val tvTitle: TextView = titleView
     val tvArtist = TextView(context)
     private val sourceIcon = ImageView(context).apply {
         scaleType = ImageView.ScaleType.FIT_CENTER
@@ -628,6 +631,7 @@ class DockMusicView @JvmOverloads constructor(
     private var curTitlePx = -1f
     private var curArtistPx = -1f
     private var curReturnHomePx = -1f
+    private var curFusedTitleMaxW = -1
     // ★ v3.13.2：用户反馈「放大后还是很小」→ 定位到根因不是按钮容器，
     //   而是 ic_pause / ic_play 矢量图自带大片空白边距（56×56 viewport 里
     //   图形只占 35% 宽），FIT_CENTER 按整个 viewport 缩放 → 放大倍数被空白吃掉。
@@ -758,11 +762,22 @@ class DockMusicView @JvmOverloads constructor(
                     })
                 }
                 MusicHomeFusionPolicy.MusicSlot.TEXT_LEFT -> {
+                    textCol.gravity = Gravity.CENTER_VERTICAL
+                    titleView.pingPongEnabled = false
+                    tvTitle.ellipsize = android.text.TextUtils.TruncateAt.END
+                    tvTitle.maxWidth = Int.MAX_VALUE
+                    curFusedTitleMaxW = -1
+                    tvTitle.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
                     tvTitle.gravity = if (isEmptyState) Gravity.CENTER else Gravity.START
                     tvArtist.gravity = Gravity.START
                     addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
                 }
                 MusicHomeFusionPolicy.MusicSlot.TEXT_RIGHT -> {
+                    textCol.gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                    tvTitle.ellipsize = null
+                    titleView.pingPongEnabled = true
+                    tvTitle.layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+                    curFusedTitleMaxW = -1
                     tvTitle.gravity = Gravity.END
                     tvArtist.gravity = Gravity.END
                     addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -813,6 +828,14 @@ class DockMusicView @JvmOverloads constructor(
             curTitlePx = titlePx
             tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, titlePx)
         }
+        if (playbackSourceMode) {
+            // 融合态歌曲名最多显示 5 个中文字符宽度，超出时左右往复滚动
+            val fiveCjkW = ceil(tvTitle.paint.measureText(FUSED_TITLE_SAMPLE_CJK)).toInt().coerceAtLeast(1)
+            if (curFusedTitleMaxW != fiveCjkW) {
+                curFusedTitleMaxW = fiveCjkW
+                tvTitle.maxWidth = fiveCjkW
+            }
+        }
         val artistPx = lerp(cardW, ARTIST_MIN_PX, ARTIST_MAX_PX) * textScale
         if (curArtistPx != artistPx) {
             curArtistPx = artistPx
@@ -860,6 +883,143 @@ class DockMusicView @JvmOverloads constructor(
         }
         sourceIcon.setImageDrawable(icon)
         sourceBadge.visibility = if (icon != null) View.VISIBLE else View.GONE
+    }
+
+    private class PingPongTitleView(context: Context) : TextView(context) {
+        var pingPongEnabled: Boolean = false
+            set(value) {
+                if (field == value) return
+                field = value
+                resetMarquee()
+                syncMarquee()
+                invalidate()
+            }
+
+        private var marqueeOffset = 0f
+        private var marqueeMaxScroll = 0f
+        private var marqueeDir = 1
+        private var marqueePauseSec = MARQUEE_PAUSE_SEC
+        private var lastFrameNanos = 0L
+        private var marqueeRunning = false
+        private val choreographer = Choreographer.getInstance()
+        private val frameCallback = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                if (!marqueeRunning) return
+                val dt = if (lastFrameNanos == 0L) {
+                    1f / 60f
+                } else {
+                    ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                }
+                lastFrameNanos = frameTimeNanos
+                if (marqueeMaxScroll > 1f) {
+                    if (marqueePauseSec > 0f) {
+                        marqueePauseSec = (marqueePauseSec - dt).coerceAtLeast(0f)
+                    } else {
+                        marqueeOffset += marqueeDir * MARQUEE_SPEED_PX_PER_SEC * dt
+                        if (marqueeOffset >= marqueeMaxScroll) {
+                            marqueeOffset = marqueeMaxScroll
+                            marqueeDir = -1
+                            marqueePauseSec = MARQUEE_PAUSE_SEC
+                        } else if (marqueeOffset <= 0f) {
+                            marqueeOffset = 0f
+                            marqueeDir = 1
+                            marqueePauseSec = MARQUEE_PAUSE_SEC
+                        }
+                    }
+                    invalidate()
+                    choreographer.postFrameCallback(this)
+                } else {
+                    stopMarquee()
+                }
+            }
+        }
+
+        private fun resetMarquee() {
+            marqueeOffset = 0f
+            marqueeDir = 1
+            marqueePauseSec = MARQUEE_PAUSE_SEC
+        }
+
+        private fun recomputeScroll() {
+            val contentW = (width - paddingLeft - paddingRight).coerceAtLeast(0)
+            val rawW = if (text.isNullOrEmpty()) 0f else paint.measureText(text.toString())
+            marqueeMaxScroll = if (pingPongEnabled && contentW > 0) {
+                (rawW - contentW).coerceAtLeast(0f)
+            } else {
+                0f
+            }
+            if (marqueeMaxScroll <= 1f) {
+                marqueeOffset = 0f
+            } else {
+                marqueeOffset = marqueeOffset.coerceIn(0f, marqueeMaxScroll)
+            }
+        }
+
+        private fun syncMarquee() {
+            recomputeScroll()
+            val shouldRun = pingPongEnabled && isAttachedToWindow && visibility == View.VISIBLE && marqueeMaxScroll > 1f
+            if (shouldRun) {
+                if (!marqueeRunning) {
+                    marqueeRunning = true
+                    lastFrameNanos = 0L
+                    choreographer.postFrameCallback(frameCallback)
+                }
+            } else {
+                stopMarquee()
+            }
+        }
+
+        private fun stopMarquee() {
+            if (marqueeRunning) {
+                marqueeRunning = false
+                choreographer.removeFrameCallback(frameCallback)
+                lastFrameNanos = 0L
+            }
+        }
+
+        override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
+            super.onTextChanged(text, start, lengthBefore, lengthAfter)
+            resetMarquee()
+            syncMarquee()
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            syncMarquee()
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            syncMarquee()
+        }
+
+        override fun onDetachedFromWindow() {
+            stopMarquee()
+            super.onDetachedFromWindow()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            if (!pingPongEnabled || marqueeMaxScroll <= 1f) {
+                super.onDraw(canvas)
+                return
+            }
+            val label = text?.toString().orEmpty()
+            if (label.isEmpty()) return
+            paint.color = currentTextColor
+            val leftClip = paddingLeft.toFloat()
+            val rightClip = (width - paddingRight).toFloat()
+            val centerY = paddingTop + (height - paddingTop - paddingBottom) * 0.5f
+            val baseline = centerY - (paint.ascent() + paint.descent()) * 0.5f
+            canvas.save()
+            canvas.clipRect(leftClip, 0f, rightClip, height.toFloat())
+            canvas.drawText(label, leftClip - marqueeOffset, baseline, paint)
+            canvas.restore()
+        }
+
+        companion object {
+            private const val MARQUEE_SPEED_PX_PER_SEC = 36f
+            private const val MARQUEE_PAUSE_SEC = 1.2f
+        }
     }
 
     private class RoundedAlbumImageView(
@@ -917,6 +1077,7 @@ class DockMusicView @JvmOverloads constructor(
         const val ARTIST_MAX_PX = 14
         const val RETURN_HOME_MIN_PX = 16
         const val RETURN_HOME_MAX_PX = 22
+        private const val FUSED_TITLE_SAMPLE_CJK = "汉汉汉汉汉"
     }
 
     /** 反色切换后重刷歌名 / 歌手 / 音符占位 / 播放键颜色，不改内容 */

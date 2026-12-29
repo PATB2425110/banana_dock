@@ -584,11 +584,11 @@ class DockOverlayService : Service() {
                     WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
+            gravity = Gravity.BOTTOM or Gravity.START
             x = 0
-            y = computeY(dh)
+            y = Prefs.dockMarginPx(ctx)
         }
-        logWindowGeometry(dh, p.y)
+        logWindowGeometry(dh, computeY(dh))
 
         root = layout
         params = p
@@ -1373,15 +1373,27 @@ class DockOverlayService : Service() {
         return averageColor(colors)
     }
 
+    /** 读取设备真实物理屏幕高度（px），失败时回退配置值（默认 1080） */
+    private fun realScreenHeightPx(): Int {
+        val h = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                wm.currentWindowMetrics.bounds.height()
+            } else {
+                val dm = android.util.DisplayMetrics()
+                @Suppress("DEPRECATION")
+                wm.defaultDisplay.getRealMetrics(dm)
+                dm.heightPixels
+            }
+        }.getOrDefault(0)
+        return if (h > 0) h else Prefs.screenHeightPx(this)
+    }
+
     /**
-     * 计算贴边 y 坐标。
-     * 车机屏幕固定 1920×1080，屏幕高直接用配置值（默认 1080），不查询系统显示参数。
-     *
-     * ⚠ 这里**不要打日志**：反色采样每秒都会调一次 computeY()，日志会把有用信息全冲掉。
-     * 窗口几何信息改到 [logWindowGeometry] 里，只在建窗时打一次。
+     * 计算贴边 y 坐标（供状态提示弹窗等 TOP 定位组件使用）。
+     * 自动适配设备真实屏幕高度，不再写死 1080。
      */
     private fun computeY(height: Int): Int {
-        val screenH = Prefs.screenHeightPx(this)
+        val screenH = realScreenHeightPx()
         val margin = Prefs.dockMarginPx(this)
         return if (Prefs.dockAtBottom(this)) {
             (screenH - height - margin).coerceAtLeast(0)
@@ -1395,7 +1407,7 @@ class DockOverlayService : Service() {
         val dw = Prefs.dockWidthPx(this)
         Logx.d(
             "Dock：宽${if (dw > 0) dw else "MATCH_PARENT"} 高$height　" +
-                    "屏幕高${Prefs.screenHeightPx(this)} 距边${Prefs.dockMarginPx(this)} y=$y"
+                    "真实屏幕高${realScreenHeightPx()} 距边${Prefs.dockMarginPx(this)} y=$y"
         )
     }
 
